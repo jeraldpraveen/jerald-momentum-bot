@@ -227,3 +227,31 @@ One JSON file per weekly cycle — git-diffable, no database.
   (6M = 126), never calendar dates.
 - **Price staleness is judged by the cache's last bar date**, never file
   mtime — a stale price is a wrong decision, not just a wrong display.
+
+## Future plan
+
+Model work (learned ranking, regime or execution models) happens in a private
+copy of this repo, not here, so the live trading code stays untouched.
+
+1. **Copy, don't fork.** GitHub won't fork your own repo into the same
+   account. Create an empty **private** repo (e.g. `jerald-momentum-ml`), then:
+   ```powershell
+   git clone https://github.com/jeraldpraveen/jerald-momentum-bot jerald-momentum-ml
+   cd jerald-momentum-ml
+   git remote rename origin upstream
+   git remote add origin https://github.com/jeraldpraveen/jerald-momentum-ml
+   git push -u origin main
+   ```
+   `git pull upstream main` brings rule fixes across. Never push to `upstream`.
+2. **Real positions come along.** The ledger and journal are in git history, so
+   the copy has them too. Keep it private; if it may ever go public, start with
+   fresh history instead of cloning.
+3. **Price caches aren't in git.** Copy `app/data/prices/` and
+   `app/data/backtest/prices/` (~300 MB) across by hand to avoid re-downloading.
+4. **Leave the shared rules alone in the copy.** Put model code in new folders
+   (`app/ml/`, `app/data/ml/`) and don't edit `app/domain/strategy/`, so pulls
+   from upstream stay conflict-free and models are tested against the rules
+   you actually trade.
+5. **Bringing a winner back.** Only after a model passes walk-forward testing
+   and the shadow period: bring over just the frozen trained model and its
+   scoring function as one change. Don't merge the experiment code.

@@ -228,3 +228,14 @@ def test_a_run_failure_lands_on_the_record(api):  # noqa: F811
     assert rec["status"] == RunStatus.FAILED.value
     assert "Unknown benchmark" in rec["error"]
     assert benchmarks.BenchmarkError.__name__ not in rec["error"]   # surfaced as BacktestError
+
+
+# --- technical veto switch ----------------------------------------------------
+
+def test_technical_veto_defaults_on_and_can_be_switched_off(api):  # noqa: F811
+    assert BacktestRunRequest(universe_id="u").apply_technical_veto is True
+
+    rec = _await_run(_start(apply_technical_veto=False)["run_id"])
+    assert rec["status"] == "done", rec.get("error")
+    assert rec["request"]["apply_technical_veto"] is False
+    assert rec["summary"]["config"]["apply_technical_veto"] is False

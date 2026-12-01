@@ -243,6 +243,7 @@ def _execute(run_id: str, body: BacktestRunRequest, cancel: threading.Event) -> 
             cash_yield_pct=body.cash_yield_pct,
             benchmark_id=body.benchmark_id,
             apply_tax=body.apply_tax,
+            apply_technical_veto=body.apply_technical_veto,
             progress=progress,
         )
 

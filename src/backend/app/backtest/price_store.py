@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 
+import numpy as np
 import pandas as pd
 
 from . import config as bt_config
@@ -27,11 +28,16 @@ OHLCV = ["open", "high", "low", "close", "volume"]
 # same tickers every week — so read each parquet once. Without this a 400-name,
 # 10-year run does ~200k redundant disk reads and crawls.
 _MEMO: dict[str, pd.DataFrame] = {}
+# Per-ticker calendar days of the memoised frame, so `get` can cut a history
+# at a date without rebuilding Python date objects for every row on every
+# call (that alone was most of a backtest's run time).
+_DAYS: dict[str, tuple[pd.DataFrame, np.ndarray]] = {}
 
 
 def clear_memo() -> None:
     """Drop the in-memory cache (after a refresh, or between tests)."""
     _MEMO.clear()
+    _DAYS.clear()
 
 
 def _path(ticker: str):
@@ -155,8 +161,26 @@ def get(ticker: str, as_of: dt.date | None = None) -> pd.DataFrame | None:
     if df is None or df.empty:
         return None
     if as_of is not None:
-        df = df[df.index.date <= as_of]
+        days = _days(ticker, df)
+        cut = np.datetime64(as_of, "D")
+        if df.index.is_monotonic_increasing:
+            df = df.iloc[: int(np.searchsorted(days, cut, side="right"))]
+        else:
+            df = df[days <= cut]
     return df if not df.empty else None
+
+
+def _days(ticker: str, df: pd.DataFrame) -> np.ndarray:
+    """The calendar day of every row (same as `df.index.date`), memoised."""
+    hit = _DAYS.get(ticker)
+    if hit is not None and hit[0] is df:
+        return hit[1]
+    idx = df.index
+    if getattr(idx, "tz", None) is not None:
+        idx = idx.tz_localize(None)            # keep local wall-clock dates
+    days = idx.normalize().values.astype("datetime64[D]")
+    _DAYS[ticker] = (df, days)
+    return days
 
 
 def get_many(tickers: list[str], as_of: dt.date | None = None) -> dict[str, pd.DataFrame]:

@@ -54,6 +54,20 @@ CASH_YIELD_PCT = 6.5
 # `tax.py` for the model and its stated simplifications.
 APPLY_TAX = True
 
+# Run the technical veto (50-DMA, 20-DMA extension, RSI) as the live ritual does.
+# Off is a research knob only: it measures what the veto adds or costs.
+APPLY_TECHNICAL_VETO = True
+
+# Random-picks baseline (research only). "rank" is the real strategy; "random"
+# replaces the ranking with chance, to measure how much the ranking adds.
+SELECTION = "rank"
+SELECTIONS = ("rank", "random")
+# In random mode each holding is exited with this chance per GREEN week instead
+# of on rank. 5% matches the live rules' measured rank-exit rate (269 rank exits
+# over 5,335 GREEN position-weeks, baseline 2006-2026), so random portfolios
+# trade about as often and pay about the same costs and tax.
+RANDOM_EXIT_PCT = 5.0
+
 # Warm-up: the score needs 1 year of candles (12 x 21) and the regime gate needs
 # enough weekly bars for the Supertrend. Weeks before this are not simulated.
 MIN_WARMUP_DAYS = 300

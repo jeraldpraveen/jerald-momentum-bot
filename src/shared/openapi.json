@@ -2097,6 +2097,11 @@
             "title": "Apply Tax",
             "default": true
           },
+          "apply_technical_veto": {
+            "type": "boolean",
+            "title": "Apply Technical Veto",
+            "default": true
+          },
           "fetch_prices": {
             "type": "boolean",
             "title": "Fetch Prices",

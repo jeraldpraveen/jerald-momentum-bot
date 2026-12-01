@@ -69,6 +69,11 @@ class BacktestRunRequest(BaseModel):
     # Off = a pre-tax run, which overstates what a ~6x-turnover strategy keeps.
     apply_tax: bool = bt_config.APPLY_TAX
 
+    # The technical veto (step 5) as the live ritual runs it. Off = every
+    # shortlisted name passes, to measure what the veto adds. Research only:
+    # the live ritual always applies it.
+    apply_technical_veto: bool = bt_config.APPLY_TECHNICAL_VETO
+
     fetch_prices: bool = True     # pull anything missing from yfinance first
 
 

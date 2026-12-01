@@ -1,0 +1,281 @@
+{
+  "run_id": "20261130-212144",
+  "label": "technical veto OFF (baseline 15/11/26)",
+  "status": "done",
+  "created_at": "2026-11-30T21:21:44.855268",
+  "updated_at": "2026-11-30T22:32:29.798851",
+  "request": {
+    "universe_id": "midsmall400+microcap250",
+    "label": "technical veto OFF (baseline 15/11/26)",
+    "index_id": "nifty500",
+    "filter_id": "st_1_2_5",
+    "formula": "((60% * 6 Month Performance) + (30% * 3 Month Performance) + (10% * 1 Month Performance)) / (3 Month Volatility + 1 Month Volatility)",
+    "start": "2006-07-28",
+    "end": "2026-07-17",
+    "starting_capital": 1000000.0,
+    "position_weight_pct": 10.0,
+    "stop_multiplier": 0.8,
+    "cost_bps": 30.0,
+    "slippage_bps": 25.0,
+    "rank_exit_threshold": null,
+    "veto_rank_window": null,
+    "alt_asset_id": null,
+    "alt_allocation_pct": 100.0,
+    "cash_yield_pct": 6.5,
+    "benchmark_id": "midsmall400_tri",
+    "apply_tax": true,
+    "apply_technical_veto": false,
+    "fetch_prices": false
+  },
+  "progress": {
+    "done": 1,
+    "total": 1,
+    "pct": 100.0,
+    "detail": "complete"
+  },
+  "summary": {
+    "metrics": {
+      "start_equity": 1000000.0,
+      "end_equity": 35091065.76,
+      "total_return_pct": 3409.11,
+      "cagr_pct": 19.43,
+      "volatility_pct": 20.35,
+      "sharpe": 0.976,
+      "sortino": 1.067,
+      "max_drawdown_pct": -41.95,
+      "max_drawdown_weeks": 133,
+      "weeks": 1043,
+      "exposure_pct": 57.72,
+      "win_rate_pct": 74.38,
+      "win_rate_invested_pct": 59.14
+    },
+    "benchmark": {
+      "start_equity": 1000000.0,
+      "end_equity": 18934330.47,
+      "total_return_pct": 1793.43,
+      "cagr_pct": 15.81,
+      "volatility_pct": 22.57,
+      "sharpe": 0.764,
+      "sortino": 1.023,
+      "max_drawdown_pct": -73.28,
+      "max_drawdown_weeks": 332,
+      "weeks": 1043,
+      "exposure_pct": 0.0,
+      "win_rate_pct": 58.06,
+      "win_rate_invested_pct": 0.0
+    },
+    "tax": {
+      "enabled": true,
+      "rules": {
+        "stcg_pct": 20.0,
+        "ltcg_pct": 12.5,
+        "ltcg_exemption": 125000.0,
+        "long_term_days": 365,
+        "carry_forward_years": 8,
+        "cash_income_pct": 30.0
+      },
+      "total_tax_paid": 8071467.23,
+      "capital_gains_tax": 6908059.12,
+      "cash_income_tax": 1163408.11,
+      "losses_carried_forward": 3957286.8,
+      "by_year": [
+        {
+          "fy": "2006-07",
+          "short_term_gain": -48383.01,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 3759.97
+        },
+        {
+          "fy": "2007-08",
+          "short_term_gain": 59137.39,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 2150.88,
+          "cash_income_tax": 7613.5
+        },
+        {
+          "fy": "2008-09",
+          "short_term_gain": -263977.16,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 11745.21
+        },
+        {
+          "fy": "2009-10",
+          "short_term_gain": 824461.29,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 112096.83,
+          "cash_income_tax": 10121.03
+        },
+        {
+          "fy": "2010-11",
+          "short_term_gain": 95983.07,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 19196.61,
+          "cash_income_tax": 18911.37
+        },
+        {
+          "fy": "2011-12",
+          "short_term_gain": -47142.47,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 23192.21
+        },
+        {
+          "fy": "2012-13",
+          "short_term_gain": 416690.13,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 73909.53,
+          "cash_income_tax": 9428.91
+        },
+        {
+          "fy": "2013-14",
+          "short_term_gain": 294520.61,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 58904.12,
+          "cash_income_tax": 20683.97
+        },
+        {
+          "fy": "2014-15",
+          "short_term_gain": 1053705.46,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 210741.09,
+          "cash_income_tax": 6401.47
+        },
+        {
+          "fy": "2015-16",
+          "short_term_gain": -99120.58,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 53533.31
+        },
+        {
+          "fy": "2016-17",
+          "short_term_gain": 340027.04,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 48181.29,
+          "cash_income_tax": 21823.57
+        },
+        {
+          "fy": "2017-18",
+          "short_term_gain": 1913835.66,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 382767.13,
+          "cash_income_tax": 24873.8
+        },
+        {
+          "fy": "2018-19",
+          "short_term_gain": -400442.4,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 77043.48
+        },
+        {
+          "fy": "2019-20",
+          "short_term_gain": -205136.18,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 33278.31
+        },
+        {
+          "fy": "2020-21",
+          "short_term_gain": 4685111.38,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 815906.56,
+          "cash_income_tax": 38232.17
+        },
+        {
+          "fy": "2021-22",
+          "short_term_gain": 2279901.83,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 455980.37,
+          "cash_income_tax": 98226.9
+        },
+        {
+          "fy": "2022-23",
+          "short_term_gain": 727870.71,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 145574.14,
+          "cash_income_tax": 132199.33
+        },
+        {
+          "fy": "2023-24",
+          "short_term_gain": 6647381.01,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 1329476.2,
+          "cash_income_tax": 37368.56
+        },
+        {
+          "fy": "2024-25",
+          "short_term_gain": 16265871.82,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 3253174.36,
+          "cash_income_tax": 269226.56
+        },
+        {
+          "fy": "2025-26",
+          "short_term_gain": -2850663.0,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 224943.06
+        },
+        {
+          "fy": "2026-27",
+          "short_term_gain": -1106623.81,
+          "long_term_gain": 0.0,
+          "capital_gains_tax": 0.0,
+          "cash_income_tax": 40801.39
+        }
+      ],
+      "strategy": {
+        "exit_tax": 748842.07,
+        "end_equity_after_exit": 34342223.69,
+        "cagr_after_exit_pct": 19.3
+      },
+      "benchmark": {
+        "exit_tax": 2226166.31,
+        "end_equity_after_exit": 16708164.16,
+        "cagr_after_exit_pct": 15.09
+      }
+    },
+    "trade_stats": {
+      "closed_trades": 576,
+      "win_rate_pct": 47.74,
+      "avg_pnl": 53095.5,
+      "best_pnl": 7726040.39,
+      "worst_pnl": -759146.17
+    },
+    "turnover": 6.29,
+    "config": {
+      "universe_id": "midsmall400+microcap250",
+      "universe_size": 651,
+      "index_id": "nifty500",
+      "index_label": "NIFTY 500",
+      "index_ticker": "^CRSLDX",
+      "filter_id": "st_1_2_5",
+      "filter_label": "Supertrend (1, 2.5)",
+      "formula": "((60% * 6 Month Performance) + (30% * 3 Month Performance) + (10% * 1 Month Performance)) / (3 Month Volatility + 1 Month Volatility)",
+      "start": "2006-07-28",
+      "end": "2026-07-17",
+      "requested_start": "2006-07-28",
+      "start_clipped": false,
+      "starting_capital": 1000000.0,
+      "position_weight_pct": 10.0,
+      "stop_multiplier": 0.8,
+      "cost_bps": 30.0,
+      "slippage_bps": 25.0,
+      "alt_asset_id": null,
+      "alt_asset_label": "",
+      "alt_allocation_pct": 0.0,
+      "cash_yield_pct": 6.5,
+      "benchmark_id": "midsmall400_tri",
+      "benchmark_label": "NIFTY MIDSMALLCAP 400 TRI",
+      "benchmark_total_return": true,
+      "benchmark_start": "2006-07-28",
+      "benchmark_end": "2026-07-17",
+      "apply_tax": true,
+      "apply_technical_veto": false
+    }
+  },
+  "error": ""
+}

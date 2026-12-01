@@ -1008,6 +1008,11 @@ export interface components {
              */
             apply_tax: boolean;
             /**
+             * Apply Technical Veto
+             * @default true
+             */
+            apply_technical_veto: boolean;
+            /**
              * Fetch Prices
              * @default true
              */

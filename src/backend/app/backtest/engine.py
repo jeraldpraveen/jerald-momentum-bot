@@ -25,6 +25,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
+import random
 
 import pandas as pd
 
@@ -67,7 +68,10 @@ def _next_session(index_days: list[dt.date], after: dt.date) -> dt.date | None:
 def _open_price(df: pd.DataFrame | None, on: dt.date) -> float | None:
     if df is None or df.empty:
         return None
-    rows = df[df.index.date == on]
+    # Callers pass a history already cut at `on`, so its rows for `on` are the
+    # last ones; look only there rather than converting every row's date.
+    tail = df.tail(3) if df.index[-1].date() == on else df
+    rows = tail[tail.index.date == on]
     if rows.empty:
         return None
     price = float(rows["open"].iloc[0])
@@ -94,9 +98,17 @@ def run_backtest(
     cash_yield_pct: float = bt_config.CASH_YIELD_PCT,
     benchmark_id: str | None = None,
     apply_tax: bool = bt_config.APPLY_TAX,
+    apply_technical_veto: bool = bt_config.APPLY_TECHNICAL_VETO,
+    selection: str = bt_config.SELECTION,
+    random_seed: int = 0,
+    random_exit_pct: float = bt_config.RANDOM_EXIT_PCT,
     progress=None,
 ) -> dict:
     """Simulate the strategy week by week. Returns a result dict (JSON-ready)."""
+    if selection not in bt_config.SELECTIONS:
+        raise BacktestError(f"Unknown selection {selection!r}; use one of {bt_config.SELECTIONS}.")
+    rng = random.Random(random_seed)
+
     members = universe.load(universe_id)
     if not members:
         raise BacktestError(f"Universe {universe_id!r} is empty.")
@@ -207,22 +219,39 @@ def run_backtest(
                 [(m.ticker, m.sector, m.symbol) for m in members], prices, compiled,
                 ScannerFilters(as_of=friday),      # so stale prices are caught here too
             )
-            held = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
-                    for s in pf.symbols()]
-            audit = strategy.audit_holdings(held, candidates,
-                                            rank_threshold=rank_exit_threshold)
-            exits = [a.symbol for a in audit if a.exit_flagged]
+            if selection == "random":
+                # No-skill baseline: chance replaces the ranking, nothing else.
+                # Exits at the strategy's measured rate; buys drawn from every
+                # name the scan let through, then the same veto and caps.
+                exits = [s for s in pf.symbols() if rng.random() < random_exit_pct / 100]
+                keep = {s for s in pf.symbols() if s not in exits}
+                pool = sorted(c.symbol for c in candidates
+                              if c.rank is not None and c.symbol not in keep
+                              and c.symbol not in exits)
+                sector_by = {c.symbol: c.sector for c in candidates}
+                drawn = rng.sample(pool, min(veto_rank_window, len(pool)))
+                shortlist = [strategy.RankedName(s, i + 1, sector_by[s])
+                             for i, s in enumerate(drawn)]
+            else:
+                held = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
+                        for s in pf.symbols()]
+                audit = strategy.audit_holdings(held, candidates,
+                                                rank_threshold=rank_exit_threshold)
+                exits = [a.symbol for a in audit if a.exit_flagged]
 
-            # Ranks 1..N only, minus what we already hold and what we're exiting.
-            keep = {a.symbol for a in audit if not a.exit_flagged}
-            shortlist = [
-                strategy.RankedName(c.symbol, c.rank, c.sector)
-                for c in candidates
-                if c.rank is not None and c.rank <= veto_rank_window
-                and c.symbol not in keep and c.symbol not in exits
-            ]
-            survivors = [r for r in strategy.evaluate_technical(shortlist, prices)
-                         if not r.struck]
+                # Ranks 1..N only, minus what we already hold and what we're exiting.
+                keep = {a.symbol for a in audit if not a.exit_flagged}
+                shortlist = [
+                    strategy.RankedName(c.symbol, c.rank, c.sector)
+                    for c in candidates
+                    if c.rank is not None and c.rank <= veto_rank_window
+                    and c.symbol not in keep and c.symbol not in exits
+                ]
+            if apply_technical_veto:
+                survivors = [r for r in strategy.evaluate_technical(shortlist, prices)
+                             if not r.struck]
+            else:
+                survivors = shortlist     # research knob: every shortlisted name passes
 
             remaining = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
                          for s in keep]
@@ -336,7 +365,8 @@ def run_backtest(
         fridays=fridays, starting_capital=starting_capital,
         universe_id=universe_id, index_opt=index_opt, filt=filt, formula=formula,
         alt_opt=alt_opt, alt_allocation_pct=alt_allocation_pct, clipped=clipped,
-        cash_yield_pct=cash_yield_pct,
+        cash_yield_pct=cash_yield_pct, apply_technical_veto=apply_technical_veto,
+        selection=selection, random_seed=random_seed, random_exit_pct=random_exit_pct,
         requested_start=start,
         position_weight_pct=position_weight_pct, stop_multiplier=stop_multiplier,
         cost_bps=cost_bps, slippage_bps=slippage_bps, members=members,
@@ -412,7 +442,9 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
               fridays, starting_capital, universe_id, index_opt, filt, formula,
               position_weight_pct, stop_multiplier, cost_bps, slippage_bps, members,
               alt_opt=None, alt_allocation_pct=100.0, clipped=None,
-              requested_start=None, cash_yield_pct=0.0) -> dict:
+              requested_start=None, cash_yield_pct=0.0,
+              apply_technical_veto=True, selection="rank", random_seed=0,
+              random_exit_pct=0.0) -> dict:
     curve = pd.Series(
         [r["equity"] for r in equity_rows],
         index=pd.to_datetime([r["date"] for r in equity_rows]),
@@ -449,6 +481,10 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
             "benchmark_start": bench_start.isoformat(),
             "benchmark_end": bench_weekly.index[-1].date().isoformat(),
             "apply_tax": pf.tax is not None,
+            "apply_technical_veto": apply_technical_veto,
+            "selection": selection,
+            **({"random_seed": random_seed, "random_exit_pct": random_exit_pct}
+               if selection == "random" else {}),
         },
         "metrics": m.as_dict(),
         "benchmark": bench.as_dict(),
@@ -467,7 +503,14 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
              "pnl": t.pnl, "tax": t.tax}
             for t in pf.trades
         ],
-        "limitations": ([clipped] if clipped else []) + [
+        "limitations": ([clipped] if clipped else []) + ([
+            "The technical veto (50-DMA, 20-DMA extension, RSI) is switched OFF for this "
+            "run, so it does not test the live rules: every shortlisted name may be bought."
+        ] if not apply_technical_veto else []) + ([
+            f"RANDOM PICKS (seed {random_seed}): buys are drawn at random from the names "
+            f"the scan let through and holdings exit with a {random_exit_pct:g}% weekly "
+            "chance instead of on rank. A no-skill baseline, not the strategy."
+        ] if selection == "random" else []) + [
             "Fixed universe (today's index membership applied to all history) — "
             "survivorship bias flatters these results.",
             "The fundamental veto (pledging, interest coverage, pending actions) is not "

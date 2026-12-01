@@ -568,3 +568,87 @@ def test_cash_yield_defaults_to_the_liquid_fund_assumption(bt_dirs, monkeypatch)
     res = engine.run_backtest(universe_id="u")
     assert res["config"]["cash_yield_pct"] == bt_config.CASH_YIELD_PCT == 6.5
     assert any("liquid or overnight fund" in l for l in res["limitations"])
+
+
+# --- technical veto switch (research knob) ------------------------------------
+
+def _strike_everything(monkeypatch):
+    """Make the technical veto strike every name, so its effect is unmistakable."""
+    calls = {"n": 0}
+    real = engine.strategy.evaluate_technical
+
+    def strike_all(*a, **k):
+        calls["n"] += 1
+        return [r.model_copy(update={"struck": True}) for r in real(*a, **k)]
+
+    monkeypatch.setattr(engine.strategy, "evaluate_technical", strike_all)
+    return calls
+
+
+def test_technical_veto_is_applied_by_default(market, monkeypatch):
+    calls = _strike_everything(monkeypatch)
+    res = _run(filter_id="always_green")
+
+    assert calls["n"] > 0
+    assert res["config"]["apply_technical_veto"] is True
+    assert not [t for t in res["trades"] if t["side"] == "buy"]   # all struck
+    assert not any("technical veto" in l.lower() for l in res["limitations"])
+
+
+def test_technical_veto_can_be_switched_off(market, monkeypatch):
+    calls = _strike_everything(monkeypatch)
+    res = _run(filter_id="always_green", apply_technical_veto=False)
+
+    assert calls["n"] == 0                                        # never consulted
+    assert res["config"]["apply_technical_veto"] is False
+    assert [t for t in res["trades"] if t["side"] == "buy"]       # names get bought
+    assert any("technical veto" in l.lower() and "off" in l.lower()
+               for l in res["limitations"])
+
+
+# --- random-picks baseline (research knob) -----------------------------------
+
+def test_rank_selection_is_the_default(market):
+    res = _run(filter_id="always_green")
+    assert res["config"]["selection"] == "rank"
+    assert "random_seed" not in res["config"]
+    assert not any("random picks" in l.lower() for l in res["limitations"])
+
+
+def test_random_selection_replaces_the_ranking(market, monkeypatch):
+    def no_audit(*a, **k):
+        raise AssertionError("random picks must not consult the ranking audit")
+    monkeypatch.setattr(engine.strategy, "audit_holdings", no_audit)
+
+    res = _run(filter_id="always_green", selection="random", random_seed=7)
+    assert res["config"]["selection"] == "random"
+    assert res["config"]["random_seed"] == 7
+    assert res["config"]["random_exit_pct"] == bt_config.RANDOM_EXIT_PCT
+    assert [t for t in res["trades"] if t["side"] == "buy"]
+    assert any("random picks" in l.lower() for l in res["limitations"])
+
+
+def test_random_selection_is_reproducible_per_seed(market):
+    a = _run(filter_id="always_green", selection="random", random_seed=1)
+    b = _run(filter_id="always_green", selection="random", random_seed=1)
+    assert a["trades"] == b["trades"]
+
+
+def test_random_selection_still_applies_the_technical_veto(market, monkeypatch):
+    _strike_everything(monkeypatch)
+    res = _run(filter_id="always_green", selection="random", random_seed=3)
+    assert not [t for t in res["trades"] if t["side"] == "buy"]
+
+
+def test_random_exits_follow_the_configured_rate(market):
+    never = _run(filter_id="always_green", selection="random", random_seed=2,
+                 random_exit_pct=0.0, stop_multiplier=0.0)
+    assert not [t for t in never["trades"] if t["reason"] == "rank_exit"]
+    always = _run(filter_id="always_green", selection="random", random_seed=2,
+                  random_exit_pct=100.0)
+    assert [t for t in always["trades"] if t["reason"] == "rank_exit"]
+
+
+def test_unknown_selection_is_a_clear_error(market):
+    with pytest.raises(engine.BacktestError, match="selection"):
+        _run(selection="astrology")
