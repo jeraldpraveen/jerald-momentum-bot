@@ -1,0 +1,15 @@
+[
+ {
+  "id": "T4A-r2-0.5+52wh-0.90",
+  "test": "4-combination",
+  "note": "trend R2>=0.5 (126d) + 52-week-high filter 0.90; declared before running Test 4",
+  "smoothness": {"kind": "r2", "threshold": 0.5, "window": 126},
+  "min_high_proximity": 0.90
+ },
+ {
+  "id": "T4B-r2-0.4",
+  "test": "4-combination",
+  "note": "robustness check: trend R2>=0.4 (126d) alone; declared before running Test 4",
+  "smoothness": {"kind": "r2", "threshold": 0.4, "window": 126}
+ }
+]

@@ -4,6 +4,7 @@ The formula vocabulary is modeled on the Sigma Scanner, but computed on correct
 lookback windows and split/dividend-adjusted data (see the window note below).
 Supported vocabulary:
   Terms:   {1 Month, 3 Month, 6 Month, 9 Month, 1 Year} × {Performance, Volatility}
+           1 Year High Proximity
   Ops:     + - * / (also ÷ and x/× as aliases)
   Groups:  ( )
   Weights: N%  (e.g. 60%  ->  0.60)
@@ -11,6 +12,9 @@ Supported vocabulary:
 Definitions:
   Performance(k) = P_t / P_{t-k} - 1              (simple trailing return)
   Volatility(k)  = std-dev of daily returns over the last k   (sample, ddof=1)
+  1 Year High Proximity = P_t / max(P over the last 252 closes, today included)
+                   — 1.0 at a new 52-week high (George & Hwang 2004). Research
+                   vocabulary: the frozen live formula does not use it.
   Window = a fixed offset of TRADING candles (rows), ~21 per month — the
   standard quant convention: 1M=21, 3M=63, 6M=126, 9M=189, 1Y=252 candles.
 
@@ -56,6 +60,8 @@ for _label, (_code, _months) in _PERIODS.items():
         _tok = f"{_kind}_{_code}"
         TERMS[_tok] = (_kind, _code)
         _PHRASE_TO_TOKEN[f"{_label} {_suffix}"] = _tok
+TERMS["high_12m"] = ("high", "12m")
+_PHRASE_TO_TOKEN["1 Year High Proximity"] = "high_12m"
 
 DEFAULT_FORMULA = (
     "((60% * 6 Month Performance) + (30% * 3 Month Performance) "
@@ -142,7 +148,7 @@ def compile_formula(text: str) -> CompiledFormula:
                 raise FormulaError(f"Unknown term: '{node.id}'.")
             used.add(node.id)
     if not used:
-        raise FormulaError("Formula must reference at least one Performance/Volatility term.")
+        raise FormulaError("Formula must reference at least one term (Performance, Volatility, High Proximity).")
     return CompiledFormula(tree=tree, used_terms=used, text=text)
 
 
@@ -177,6 +183,10 @@ def term_value(close: pd.Series, token: str) -> float:
         if len(close) <= days:
             return float("nan")
         return float(close.iloc[-1] / close.iloc[-1 - days] - 1.0)
+    if kind == "high":
+        if len(close) < days:
+            return float("nan")
+        return float(close.iloc[-1] / close.iloc[-days:].max())
     rets = close.pct_change().dropna()
     if len(rets) < days:
         return float("nan")

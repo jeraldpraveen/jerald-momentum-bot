@@ -1,0 +1,14 @@
+[
+ {
+  "id": "T1C-52wh-filter-10pct",
+  "test": "1-52wk-high",
+  "note": "ADDED AFTER seeing T1A/T1B: champion ranking, buys must be within 10% of 52-week high (declared with 1D before running)",
+  "min_high_proximity": 0.9
+ },
+ {
+  "id": "T1D-52wh-filter-20pct",
+  "test": "1-52wk-high",
+  "note": "ADDED AFTER seeing T1A/T1B: robustness check of 1C at 20% (declared with 1C before running)",
+  "min_high_proximity": 0.8
+ }
+]

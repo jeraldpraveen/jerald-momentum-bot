@@ -1,0 +1,6 @@
+[
+ {"id": "T6A-renko-5pct-2rev", "test": "6-renko-exit", "note": "Renko 5% bricks, 2-brick reversal on daily close (~10% trailing), REPLACES the 20% stop; declared before running Test 6", "stop_multiplier": 0.0, "renko": {"kind": "pct", "brick_pct": 5, "reversal": 2}},
+ {"id": "T6B-renko-10pct-2rev", "test": "6-renko-exit", "note": "Renko 10% bricks, 2-brick reversal (~19% trailing: a trailing version of the 20% stop), REPLACES the 20% stop; declared before running Test 6", "stop_multiplier": 0.0, "renko": {"kind": "pct", "brick_pct": 10, "reversal": 2}},
+ {"id": "T6C-renko-2atr-2rev", "test": "6-renko-exit", "note": "Renko brick = 2 x ATR(14) at entry, 2-brick reversal, REPLACES the 20% stop; declared before running Test 6", "stop_multiplier": 0.0, "renko": {"kind": "atr", "atr_mult": 2, "reversal": 2}},
+ {"id": "T6Z-no-stop-control", "test": "6-renko-exit", "note": "control: no stop at all on the training window (rank exit + regime only); declared before running Test 6", "stop_multiplier": 0.0}
+]

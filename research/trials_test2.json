@@ -1,0 +1,42 @@
+[
+ {
+  "id": "T2A-id-le-0",
+  "test": "2-smoothness",
+  "note": "frog-in-pan ID (252d) <= 0: more up days than down days; declared before running Test 2",
+  "smoothness": {
+   "kind": "id",
+   "threshold": 0.0,
+   "window": 252
+  }
+ },
+ {
+  "id": "T2B-id-le-neg0.05",
+  "test": "2-smoothness",
+  "note": "frog-in-pan ID (252d) <= -0.05, stricter; declared before running Test 2",
+  "smoothness": {
+   "kind": "id",
+   "threshold": -0.05,
+   "window": 252
+  }
+ },
+ {
+  "id": "T2C-r2-ge-0.5",
+  "test": "2-smoothness",
+  "note": "trend R2 of log price (126d) >= 0.5; declared before running Test 2",
+  "smoothness": {
+   "kind": "r2",
+   "threshold": 0.5,
+   "window": 126
+  }
+ },
+ {
+  "id": "T2D-r2-ge-0.7",
+  "test": "2-smoothness",
+  "note": "trend R2 of log price (126d) >= 0.7, stricter; declared before running Test 2",
+  "smoothness": {
+   "kind": "r2",
+   "threshold": 0.7,
+   "window": 126
+  }
+ }
+]

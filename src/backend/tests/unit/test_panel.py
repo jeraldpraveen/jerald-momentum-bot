@@ -196,3 +196,21 @@ def test_get_reuses_the_cache_instead_of_rebuilding(world, monkeypatch):
 
 def test_missing_cache_returns_none(bt_dirs):  # noqa: F811
     assert panel_mod.load_cached("nope", "nifty500") is None
+
+
+def test_panel_scores_match_for_high_proximity(world):
+    p = panel_mod.build("u")
+    compiled = scoring_formula.compile_formula(
+        f"({scoring_formula.DEFAULT_FORMULA}) * 1 Year High Proximity")
+    fast = panel_mod.score_panel(p, compiled)
+
+    daily = {s: price_store.load(f"{s}.NS") for s in p.symbols}
+    for i in (len(p.weeks) - 1, len(p.weeks) // 2):
+        wk = p.weeks[i]
+        for j, sym in enumerate(p.symbols):
+            upto = daily[sym][daily[sym].index.date <= wk]["close"]
+            slow = scoring_formula.score(upto, compiled)
+            if np.isnan(slow):
+                assert np.isnan(fast[i, j])
+            else:
+                assert fast[i, j] == pytest.approx(slow, rel=1e-9), f"{sym} @ {wk}"

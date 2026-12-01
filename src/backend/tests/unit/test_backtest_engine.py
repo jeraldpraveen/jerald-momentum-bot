@@ -652,3 +652,311 @@ def test_random_exits_follow_the_configured_rate(market):
 def test_unknown_selection_is_a_clear_error(market):
     with pytest.raises(engine.BacktestError, match="selection"):
         _run(selection="astrology")
+
+
+# --- 52-week-high filter (research knob) --------------------------------------
+
+def test_high_proximity_helper():
+    idx = pd.bdate_range("2020-01-01", periods=300)
+    up = pd.DataFrame({"close": np.linspace(100, 200, 300)}, index=idx)
+    assert engine._high_proximity(up) == pytest.approx(1.0)
+    down = up.copy()
+    down.iloc[-1, 0] = 150.0
+    assert engine._high_proximity(down) == pytest.approx(150.0 / down["close"].iloc[-252:].max())
+    assert engine._high_proximity(up.iloc[:100]) == float("-inf")     # not a full year
+    assert engine._high_proximity(None) == float("-inf")
+
+
+def test_high_filter_is_off_by_default(market):
+    res = _run(filter_id="always_green")
+    assert res["config"]["min_high_proximity"] is None
+    assert not any("52-week-high filter" in l.lower() for l in res["limitations"])
+
+
+def test_impossible_high_filter_blocks_every_buy(market):
+    res = _run(filter_id="always_green", min_high_proximity=1.01)
+    assert not [t for t in res["trades"] if t["side"] == "buy"]
+    assert res["config"]["min_high_proximity"] == 1.01
+    assert any("52-week-high filter" in l.lower() for l in res["limitations"])
+
+
+def test_permissive_high_filter_changes_nothing(market):
+    plain = _run(filter_id="always_green")
+    loose = _run(filter_id="always_green", min_high_proximity=0.0)
+    assert plain["trades"] == loose["trades"]
+
+
+# --- smoothness filter (research knob) ---------------------------------------
+
+def _closes(vals):
+    return pd.DataFrame({"close": np.asarray(vals, dtype=float)},
+                        index=pd.bdate_range("2020-01-01", periods=len(vals)))
+
+
+def test_info_discreteness_separates_steady_from_jumpy():
+    steady = _closes(100 * np.cumprod(np.full(300, 1.002)))        # every day up
+    assert engine._info_discreteness(steady) == pytest.approx(-1.0)
+    jumpy = np.full(300, 0.999)
+    jumpy[[50, 150, 250]] = 1.30                                    # three jumps
+    j = _closes(100 * np.cumprod(jumpy))
+    assert float(j["close"].iloc[-1]) > float(j["close"].iloc[-253])  # still a winner
+    assert engine._info_discreteness(j) > 0.9                       # mostly down days
+    assert np.isnan(engine._info_discreteness(_closes(np.ones(100))))
+    assert np.isnan(engine._info_discreteness(None))
+
+
+def test_trend_r2_rewards_straight_up_trends():
+    line = _closes(np.exp(np.linspace(0, 1, 200)))
+    assert engine._trend_r2(line) == pytest.approx(1.0)
+    down = _closes(np.exp(np.linspace(1, 0, 200)))
+    assert engine._trend_r2(down) == 0.0
+    rng = np.random.default_rng(0)
+    noisy = _closes(np.exp(np.linspace(0, 0.2, 200) + rng.normal(0, 0.2, 200)))
+    assert engine._trend_r2(noisy) < 0.5
+    assert np.isnan(engine._trend_r2(_closes(np.ones(50))))
+
+
+def test_smooth_enough_applies_the_threshold_direction():
+    line = _closes(np.exp(np.linspace(0, 1, 300)))
+    assert engine._smooth_enough(line, {"kind": "r2", "threshold": 0.9})
+    assert engine._smooth_enough(line, {"kind": "id", "threshold": 0.0})
+    assert not engine._smooth_enough(line, {"kind": "id", "threshold": -1.5})
+    assert not engine._smooth_enough(None, {"kind": "r2", "threshold": 0.0})
+
+
+def test_smoothness_filter_off_by_default_and_reported_when_on(market):
+    assert _run(filter_id="always_green")["config"]["smoothness"] is None
+    res = _run(filter_id="always_green", smoothness={"kind": "r2", "threshold": 1.01})
+    assert not [t for t in res["trades"] if t["side"] == "buy"]     # impossible bar
+    assert any("smoothness filter" in l.lower() for l in res["limitations"])
+
+
+@pytest.mark.parametrize("bad", [{"kind": "vibes", "threshold": 0}, {"kind": "r2"}])
+def test_bad_smoothness_rule_is_a_clear_error(market, bad):
+    with pytest.raises(engine.BacktestError, match="smoothness"):
+        _run(smoothness=bad)
+
+
+# --- residual-momentum ranking (research knob) --------------------------------
+
+def _weekly(values, start="2015-01-02"):
+    idx = pd.date_range(start, periods=len(values), freq="W-FRI")
+    return (idx.values.astype("datetime64[D]"), np.asarray(values, dtype=float))
+
+
+def test_residual_score_matches_a_hand_calculation():
+    rng = np.random.default_rng(1)
+    rm = rng.normal(0.002, 0.03, 200)
+    rs = 0.004 + 1.3 * rm + rng.normal(0, 0.02, 200)
+    market = _weekly(100 * np.cumprod(np.r_[1.0, 1 + rm]))
+    stock = _weekly(50 * np.cumprod(np.r_[1.0, 1 + rs]))
+    friday = pd.Timestamp(market[0][-1]).date()
+    rule = {"fit_weeks": 156, "min_weeks": 104, "form_weeks": 52, "skip_weeks": 4}
+
+    r_s, r_m = rs[-156:], rm[-156:]
+    b, a = np.polyfit(r_m, r_s, 1)
+    e = (r_s - (a + b * r_m))[156 - 52: 156 - 4]
+    assert engine._residual_score(stock, market, friday, rule) == pytest.approx(
+        e.sum() / e.std(ddof=1), rel=1e-9)
+
+
+def test_residual_score_ignores_weeks_after_the_friday():
+    rng = np.random.default_rng(2)
+    rm = rng.normal(0, 0.03, 200)
+    market = _weekly(100 * np.cumprod(np.r_[1.0, 1 + rm]))
+    s_vals = 100 * np.cumprod(np.r_[1.0, 1 + rm + rng.normal(0, 0.02, 200)])
+    friday = pd.Timestamp(market[0][170]).date()
+    rule = {"fit_weeks": 104, "min_weeks": 78, "form_weeks": 26, "skip_weeks": 0}
+    before = engine._residual_score(_weekly(s_vals), market, friday, rule)
+    s_vals[171:] *= 10                                   # wild future must not matter
+    assert engine._residual_score(_weekly(s_vals), market, friday, rule) == pytest.approx(before)
+
+
+def test_residual_score_needs_enough_history():
+    market = _weekly(np.linspace(100, 120, 60))
+    stock = _weekly(np.linspace(50, 70, 60))
+    friday = pd.Timestamp(market[0][-1]).date()
+    assert np.isnan(engine._residual_score(stock, market, friday, {"min_weeks": 104}))
+
+
+def test_residual_ranking_reranks_and_is_reported(market):
+    res = _run(filter_id="always_green", start=dt.date(2021, 6, 1),
+               ranking={"kind": "residual", "fit_weeks": 52, "min_weeks": 30,
+                        "form_weeks": 26, "skip_weeks": 0})
+    assert res["config"]["ranking"]["kind"] == "residual"
+    assert any("residual-momentum" in l.lower() for l in res["limitations"])
+
+
+def test_unknown_ranking_is_a_clear_error(market):
+    with pytest.raises(engine.BacktestError, match="ranking"):
+        _run(ranking={"kind": "tea-leaves"})
+
+
+# --- sector momentum and relative strength (research knobs) ------------------
+
+def test_strong_sectors_ranks_by_median_member_return():
+    def px(ret):                    # 100 for 11 days, then flat at 100 * (1 + ret)
+        return _closes(np.r_[np.full(11, 100.0), np.full(126, 100.0 * (1 + ret))])
+    prices = {"A1.NS": px(0.5), "A2.NS": px(0.4), "A3.NS": px(0.3),
+              "B1.NS": px(0.1), "B2.NS": px(0.0), "B3.NS": px(-0.1),
+              "C1.NS": px(0.9)}                       # one member: too few to rank
+    sector_of = {"A1": "A", "A2": "A", "A3": "A", "B1": "B", "B2": "B", "B3": "B", "C1": "C"}
+    assert engine._strong_sectors(prices, sector_of, {"top_frac": 0.5, "lookback": 126}) == {"A"}
+    assert engine._strong_sectors(prices, sector_of, {"top_frac": 1.0}) == {"A", "B"}
+    assert engine._strong_sectors(
+        prices, sector_of, {"top_frac": 1.0, "min_members": 1}) == {"A", "B", "C"}
+
+
+def test_strong_sectors_ignores_short_histories():
+    prices = {"A1.NS": _closes(np.linspace(100, 200, 50))}
+    assert engine._strong_sectors(prices, {"A1": "A"}, {"top_frac": 1.0}) == set()
+
+
+def test_rs_above_average_compares_stock_against_index():
+    idx = pd.bdate_range("2020-01-01", periods=300)
+    index_close = pd.Series(np.full(300, 100.0), index=idx)
+    leader = _closes(np.linspace(100, 200, 300))
+    laggard = _closes(np.linspace(200, 100, 300))
+    assert engine._rs_above_average(leader, index_close, 250)
+    assert not engine._rs_above_average(laggard, index_close, 250)
+    assert not engine._rs_above_average(leader.iloc[:100], index_close, 250)
+    assert not engine._rs_above_average(None, index_close, 250)
+
+
+def test_sector_and_rs_filters_are_off_by_default(market):
+    cfg = _run(filter_id="always_green")["config"]
+    assert cfg["sector_momentum"] is None and cfg["relative_strength"] is None
+
+
+def test_sector_filter_is_reported_and_full_fraction_changes_nothing(market):
+    plain = _run(filter_id="always_green")
+    res = _run(filter_id="always_green", sector_momentum={"top_frac": 1.0, "min_members": 1})
+    assert any("sector-momentum" in l.lower() for l in res["limitations"])
+    assert plain["trades"] == res["trades"]
+
+
+def test_rs_filter_is_reported(market):
+    res = _run(filter_id="always_green", relative_strength={"window": 50})
+    assert res["config"]["relative_strength"] == {"window": 50}
+    assert any("relative-strength" in l.lower() for l in res["limitations"])
+
+
+@pytest.mark.parametrize("kw", [{"sector_momentum": {"top_frac": 0}},
+                                {"sector_momentum": {}},
+                                {"relative_strength": {"window": 1}}])
+def test_bad_sector_or_rs_rule_is_a_clear_error(market, kw):
+    with pytest.raises(engine.BacktestError):
+        _run(**kw)
+
+
+# --- Renko exit (research knob) ----------------------------------------------
+
+def test_pct_renko_trails_the_top_brick():
+    r = engine._Renko({"kind": "pct", "brick_pct": 10, "reversal": 2}, base=100.0, atr=0.0)
+    assert not r.exit_on(95.0)                 # 2 bricks below 100 is 81
+    assert not r.exit_on(125.0)                # bricks at 110 and 121
+    assert r.top == pytest.approx(121.0)
+    assert not r.exit_on(98.1)                 # trigger is 121 * 0.81 = 98.01
+    assert r.exit_on(98.0)
+
+
+def test_atr_renko_uses_fixed_bricks():
+    r = engine._Renko({"kind": "atr", "atr_mult": 2, "reversal": 2}, base=100.0, atr=2.5)
+    assert r.b == pytest.approx(5.0)
+    assert not r.exit_on(112.0)                # tops at 110
+    assert not r.exit_on(100.5)
+    assert r.exit_on(100.0)                    # 110 - 2 * 5
+
+
+def test_atr_ignores_the_entry_day_and_after():
+    idx = pd.bdate_range("2020-01-01", periods=30)
+    df = pd.DataFrame({"high": 102.0, "low": 98.0, "close": 100.0}, index=idx)
+    df.loc[idx[20]:, ["high", "low"]] = [150.0, 50.0]
+    assert engine._atr(df, idx[20].date()) == pytest.approx(4.0)
+    assert np.isnan(engine._atr(df, idx[5].date()))
+
+
+def test_renko_is_off_by_default_and_reported_when_on(market):
+    assert _run(filter_id="always_green")["config"]["renko"] is None
+    res = _run(filter_id="always_green", stop_multiplier=0.0,
+               renko={"kind": "pct", "brick_pct": 1, "reversal": 1})
+    assert any("renko exit" in l.lower() for l in res["limitations"])
+    assert any(t["reason"] == "renko_exit" for t in res["trades"])
+
+
+def test_a_huge_renko_brick_changes_nothing(market):
+    plain = _run(filter_id="always_green")
+    wide = _run(filter_id="always_green", renko={"kind": "pct", "brick_pct": 90})
+    assert plain["trades"] == wide["trades"]
+
+
+@pytest.mark.parametrize("bad", [{"kind": "kagi"}, {"kind": "pct"},
+                                 {"kind": "pct", "brick_pct": 100},
+                                 {"kind": "pct", "brick_pct": 5, "reversal": 0}])
+def test_bad_renko_rule_is_a_clear_error(market, bad):
+    with pytest.raises(engine.BacktestError, match="Renko"):
+        _run(renko=bad)
+
+
+# --- CPR and Fibonacci entry filters (research knobs) -------------------------
+
+def _ohlc(rows, start="2024-01-01"):          # rows of (high, low, close), weekdays
+    idx = pd.bdate_range(start, periods=len(rows))
+    return pd.DataFrame(rows, columns=["high", "low", "close"], index=idx)
+
+
+def test_weekly_cpr_uses_only_the_week_ending_friday():
+    # Mon 1 Jan 2024 .. Fri 12 Jan 2024: two full weeks.
+    df = _ohlc([(10, 8, 9)] * 5 + [(120, 90, 110), (100, 95, 98), (105, 92, 100),
+                                    (101, 96, 99), (104, 94, 102)])
+    p, bottom, top = engine._weekly_cpr(df, dt.date(2024, 1, 12))
+    assert p == pytest.approx((120 + 90 + 102) / 3)
+    bc = (120 + 90) / 2
+    assert (bottom, top) == (pytest.approx(min(bc, 2 * p - bc)),
+                             pytest.approx(max(bc, 2 * p - bc)))
+    prev = engine._weekly_cpr(df, dt.date(2024, 1, 12), weeks_back=1)
+    assert prev[0] == pytest.approx(9.0)
+    assert engine._weekly_cpr(None, dt.date(2024, 1, 12)) is None
+
+
+def test_cpr_allows_needs_an_open_above_the_top():
+    df = _ohlc([(10, 8, 9)] * 5 + [(110, 90, 100)] * 5)
+    fri = dt.date(2024, 1, 12)
+    top = engine._weekly_cpr(df, fri)[2]
+    assert engine._cpr_allows(df, fri, top + 1, {"kind": "above_tc"})
+    assert not engine._cpr_allows(df, fri, top - 1, {"kind": "above_tc"})
+    assert engine._cpr_allows(df, fri, top + 1, {"kind": "above_tc_ascending"})
+    falling = _ohlc([(210, 190, 200)] * 5 + [(110, 90, 100)] * 5)
+    assert not engine._cpr_allows(falling, fri, 1000, {"kind": "above_tc_ascending"})
+
+
+def test_fib_retracement_measures_the_giveback():
+    up_then_back = np.r_[np.linspace(100, 200, 100), np.linspace(200, 150, 26)]
+    assert engine._fib_retracement(_closes(up_then_back)) == pytest.approx(0.5)
+    assert engine._fib_retracement(_closes(np.linspace(100, 200, 126))) == pytest.approx(0.0)
+    assert np.isnan(engine._fib_retracement(_closes(np.linspace(200, 100, 126))))
+    assert np.isnan(engine._fib_retracement(_closes(np.linspace(100, 200, 50))))
+
+
+def test_cpr_and_fib_are_off_by_default(market):
+    cfg = _run(filter_id="always_green")["config"]
+    assert cfg["cpr"] is None and cfg["fibonacci"] is None
+
+
+def test_full_fib_band_with_cpr_off_changes_little_and_is_reported(market):
+    res = _run(filter_id="always_green", fibonacci={"min": 0.0, "max": 1.0})
+    assert any("fibonacci entry filter" in l.lower() for l in res["limitations"])
+
+
+def test_cpr_filter_skips_buys_and_reports_them(market):
+    res = _run(filter_id="always_green", cpr={"kind": "above_tc"})
+    assert any("cpr entry filter" in l.lower() for l in res["limitations"])
+    assert all("entry_filtered" in w for w in res["weeks"])
+
+
+@pytest.mark.parametrize("kw", [{"cpr": {"kind": "camarilla"}},
+                                {"fibonacci": {"min": 0.6, "max": 0.4}},
+                                {"fibonacci": {"min": 0.2}}])
+def test_bad_cpr_or_fib_rule_is_a_clear_error(market, kw):
+    with pytest.raises(engine.BacktestError):
+        _run(**kw)

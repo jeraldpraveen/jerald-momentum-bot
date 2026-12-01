@@ -1,0 +1,5 @@
+[
+ {"id": "T5A-sector-top-half", "test": "5-sector-rs", "note": "buy only from sectors in the top half by median 126d member return (min 3 members); declared before running Test 5", "sector_momentum": {"top_frac": 0.5, "lookback": 126, "min_members": 3}},
+ {"id": "T5B-sector-top-third", "test": "5-sector-rs", "note": "buy only from sectors in the top third by median 126d member return (min 3 members); declared before running Test 5", "sector_momentum": {"top_frac": 0.333, "lookback": 126, "min_members": 3}},
+ {"id": "T5C-rs-mansfield-250d", "test": "5-sector-rs", "note": "buy only if stock/NIFTY500 ratio is above its 250-day average (Mansfield RS); declared before running Test 5", "relative_strength": {"window": 250}}
+]

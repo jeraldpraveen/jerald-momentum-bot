@@ -1,0 +1,6 @@
+[
+ {"id": "H-T0-champion", "test": "holdout", "note": "ONE-SHOT holdout 2020-01-01..2026-11-13: champion; declared before running", "start": "2020-01-01", "end": "2026-11-13"},
+ {"id": "H-T2C-r2-0.5", "test": "holdout", "note": "ONE-SHOT holdout 2020-01-01..2026-11-13: trend R2>=0.5 (126d), candidate declared before Test 4; pass = clearly smaller worst fall, CAGR within ~2pts of champion, both above index", "start": "2020-01-01", "end": "2026-11-13", "smoothness": {"kind": "r2", "threshold": 0.5, "window": 126}},
+ {"id": "F-T0-champion", "test": "full-context", "note": "full 2006-07-28..2026-11-13 for context (includes holdout)", "end": "2026-11-13"},
+ {"id": "F-T2C-r2-0.5", "test": "full-context", "note": "full 2006-07-28..2026-11-13 for context (includes holdout)", "end": "2026-11-13", "smoothness": {"kind": "r2", "threshold": 0.5, "window": 126}}
+]

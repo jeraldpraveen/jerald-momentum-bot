@@ -133,3 +133,34 @@ def test_unary_operators_evaluate():
     plain = score(s, compile_formula("6 Month Performance"))
     assert score(s, compile_formula("-6 Month Performance")) == pytest.approx(-plain)
     assert score(s, compile_formula("+6 Month Performance")) == pytest.approx(plain)
+
+
+# --- 52-week-high proximity (research vocabulary) -----------------------------
+
+def test_high_proximity_is_one_at_a_new_high():
+    s = series(np.linspace(100, 200, 300))
+    assert score(s, compile_formula("1 Year High Proximity")) == pytest.approx(1.0)
+
+
+def test_high_proximity_measures_distance_below_the_252_day_high():
+    vals = np.full(300, 100.0)
+    vals[20] = 400.0             # outside the last 252 closes: must be ignored
+    vals[200] = 200.0            # the high inside the window
+    vals[-1] = 150.0
+    assert score(series(vals), compile_formula("1 Year High Proximity")) == pytest.approx(0.75)
+
+
+def test_high_proximity_needs_a_full_year():
+    s = series(np.linspace(100, 200, 251))
+    assert np.isnan(score(s, compile_formula("1 Year High Proximity")))
+
+
+def test_high_proximity_combines_with_other_terms():
+    s = series(np.linspace(100, 200, 300))
+    base = score(s, compile_formula(DEFAULT_FORMULA))
+    both = score(s, compile_formula(f"({DEFAULT_FORMULA}) * 1 Year High Proximity"))
+    assert both == pytest.approx(base)          # proximity is 1.0 on a straight rise
+
+
+def test_high_proximity_is_not_the_frozen_formula():
+    assert not sf.is_frozen("1 Year High Proximity")

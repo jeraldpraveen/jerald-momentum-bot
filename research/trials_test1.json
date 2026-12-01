@@ -1,0 +1,159 @@
+[
+ {
+  "id": "T0-champion",
+  "test": "baseline",
+  "note": "current frozen formula, training window"
+ },
+ {
+  "id": "T1A-52wh-alone",
+  "test": "1-52wk-high",
+  "note": "rank by 52-week-high proximity alone",
+  "formula": "1 Year High Proximity"
+ },
+ {
+  "id": "T1B-champion-x-52wh",
+  "test": "1-52wk-high",
+  "note": "champion score x 52-week-high proximity",
+  "formula": "(((60% * 6 Month Performance) + (30% * 3 Month Performance) + (10% * 1 Month Performance)) / (3 Month Volatility + 1 Month Volatility)) * 1 Year High Proximity"
+ },
+ {
+  "id": "R-train-01",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 1
+ },
+ {
+  "id": "R-train-02",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 2
+ },
+ {
+  "id": "R-train-03",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 3
+ },
+ {
+  "id": "R-train-04",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 4
+ },
+ {
+  "id": "R-train-05",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 5
+ },
+ {
+  "id": "R-train-06",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 6
+ },
+ {
+  "id": "R-train-07",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 7
+ },
+ {
+  "id": "R-train-08",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 8
+ },
+ {
+  "id": "R-train-09",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 9
+ },
+ {
+  "id": "R-train-10",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 10
+ },
+ {
+  "id": "R-train-11",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 11
+ },
+ {
+  "id": "R-train-12",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 12
+ },
+ {
+  "id": "R-train-13",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 13
+ },
+ {
+  "id": "R-train-14",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 14
+ },
+ {
+  "id": "R-train-15",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 15
+ },
+ {
+  "id": "R-train-16",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 16
+ },
+ {
+  "id": "R-train-17",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 17
+ },
+ {
+  "id": "R-train-18",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 18
+ },
+ {
+  "id": "R-train-19",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 19
+ },
+ {
+  "id": "R-train-20",
+  "test": "random-baseline",
+  "note": "no-skill baseline, training window",
+  "selection": "random",
+  "random_seed": 20
+ }
+]

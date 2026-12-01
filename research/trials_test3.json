@@ -1,0 +1,26 @@
+[
+ {
+  "id": "T3A-residual-12-1",
+  "test": "3-residual",
+  "note": "residual momentum vs NIFTY 500: 156w fit (min 104), months 12..2 / resid std; declared before running Test 3",
+  "ranking": {
+   "kind": "residual",
+   "fit_weeks": 156,
+   "min_weeks": 104,
+   "form_weeks": 52,
+   "skip_weeks": 4
+  }
+ },
+ {
+  "id": "T3B-residual-6m",
+  "test": "3-residual",
+  "note": "residual momentum vs NIFTY 500: 104w fit (min 78), last 26w no skip / resid std; declared before running Test 3",
+  "ranking": {
+   "kind": "residual",
+   "fit_weeks": 104,
+   "min_weeks": 78,
+   "form_weeks": 26,
+   "skip_weeks": 0
+  }
+ }
+]

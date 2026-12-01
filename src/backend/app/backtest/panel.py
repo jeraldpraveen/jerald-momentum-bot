@@ -106,6 +106,9 @@ def _stock_terms(daily: pd.DataFrame, week_ends: list[dt.date],
         if kind == "perf":
             # close[t] / close[t-k] - 1  — reaches strictly backward.
             series = close.pct_change(k)
+        elif kind == "high":
+            # close[t] / max(close over the k closes ENDING at t).
+            series = close / close.rolling(k).max()
         else:
             # std of the k daily returns ENDING at t.
             series = rets.rolling(k).std(ddof=1)

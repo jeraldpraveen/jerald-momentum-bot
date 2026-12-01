@@ -1,0 +1,6 @@
+[
+ {"id": "T7A-cpr-open-above-tc", "test": "7-cpr-fib", "note": "buy only if Monday open > top of the weekly CPR from the week just ended (else slot empty that week); declared before running Test 7", "cpr": {"kind": "above_tc"}},
+ {"id": "T7B-cpr-above-tc-ascending", "test": "7-cpr-fib", "note": "7A plus this week's pivot above last week's (ascending CPR); declared before running Test 7", "cpr": {"kind": "above_tc_ascending"}},
+ {"id": "T7C-fib-pullback-0.236-0.618", "test": "7-cpr-fib", "note": "buy only in the 23.6-61.8% retracement zone of the 126-day swing (classic pullback entry); declared before running Test 7", "fibonacci": {"min": 0.236, "max": 0.618, "window": 126}},
+ {"id": "T7D-fib-shallow-0-0.382", "test": "7-cpr-fib", "note": "buy only if the 126-day swing retracement is at most 38.2% (strong hold of the trend); declared before running Test 7", "fibonacci": {"min": 0.0, "max": 0.382, "window": 126}}
+]

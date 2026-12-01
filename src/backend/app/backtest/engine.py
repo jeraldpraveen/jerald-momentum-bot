@@ -27,6 +27,7 @@ import logging
 import math
 import random
 
+import numpy as np
 import pandas as pd
 
 from .. import config as app_config
@@ -78,6 +79,200 @@ def _open_price(df: pd.DataFrame | None, on: dt.date) -> float | None:
     return price if math.isfinite(price) and price > 0 else None
 
 
+def _high_proximity(df: pd.DataFrame | None) -> float:
+    """Last close / highest close of the last 252 sessions; -inf if unknown."""
+    if df is None or len(df) < scoring_formula.CODE_DAYS["12m"]:
+        return float("-inf")
+    close = df["close"].iloc[-scoring_formula.CODE_DAYS["12m"]:]
+    top = float(close.max())
+    return float(close.iloc[-1]) / top if top > 0 else float("-inf")
+
+
+def _info_discreteness(df: pd.DataFrame | None, window: int = 252) -> float:
+    """Frog-in-the-pan ID (Da, Gurun & Warachka 2014) over `window` sessions.
+
+    sign(return) x (% down days - % up days). Lower = the move came in many
+    small steps (continuous); higher = a few jumps (discrete). NaN if unknown.
+    """
+    if df is None or len(df) < window + 1:
+        return float("nan")
+    close = df["close"].iloc[-(window + 1):]
+    rets = close.pct_change().iloc[1:]
+    total = float(close.iloc[-1] / close.iloc[0] - 1.0)
+    pos, neg = float((rets > 0).mean()), float((rets < 0).mean())
+    return float(np.sign(total)) * (neg - pos)
+
+
+def _trend_r2(df: pd.DataFrame | None, window: int = 126) -> float:
+    """R^2 of log(close) on time over `window` sessions; 0 if the trend is not up."""
+    if df is None or len(df) < window:
+        return float("nan")
+    y = np.log(df["close"].iloc[-window:].to_numpy(dtype=float))
+    if not np.all(np.isfinite(y)):
+        return float("nan")
+    x = np.arange(window, dtype=float)
+    slope, intercept = np.polyfit(x, y, 1)
+    if slope <= 0:
+        return 0.0
+    resid = y - (slope * x + intercept)
+    ss_tot = float(((y - y.mean()) ** 2).sum())
+    return 1.0 - float((resid ** 2).sum()) / ss_tot if ss_tot > 0 else 0.0
+
+
+SMOOTHNESS_KINDS = {"id", "r2"}
+
+
+def _residual_score(stock: tuple, index: tuple, friday: dt.date, rule: dict) -> float:
+    """Residual momentum (Blitz, Huij & Martens 2011), market-model version.
+
+    Weekly returns of the stock are regressed on the index's over the last
+    `fit_weeks` (at least `min_weeks`). The score is the sum of the residuals
+    over the formation window — weeks [t - form_weeks, t - skip_weeks) — divided
+    by their standard deviation. NaN when history is too short.
+    """
+    fit, min_w = rule.get("fit_weeks", 156), rule.get("min_weeks", 104)
+    form, skip = rule.get("form_weeks", 52), rule.get("skip_weeks", 4)
+    cut = np.datetime64(friday, "D")
+    sd, sv = stock
+    idd, iv = index
+    n_s = np.searchsorted(sd, cut, side="right")
+    sd, sv = sd[:n_s], sv[:n_s]
+    n_i = np.searchsorted(idd, cut, side="right")
+    idd, iv = idd[:n_i], iv[:n_i]
+    common, si, ii = np.intersect1d(sd, idd, return_indices=True)
+    if len(common) < 2:
+        return float("nan")
+    s, m = sv[si][-(fit + 1):], iv[ii][-(fit + 1):]
+    rs, rm = s[1:] / s[:-1] - 1.0, m[1:] / m[:-1] - 1.0
+    if len(rs) < max(min_w, form) or not (np.all(np.isfinite(rs)) and np.all(np.isfinite(rm))):
+        return float("nan")
+    beta, alpha = np.polyfit(rm, rs, 1)
+    resid = rs - (alpha + beta * rm)
+    window = resid[len(resid) - form: len(resid) - skip] if skip else resid[-form:]
+    sd_w = float(np.std(window, ddof=1))
+    return float(window.sum() / sd_w) if sd_w > 0 else float("nan")
+
+
+def _rerank_residual(candidates, weekly_closes, index_wk, friday, rule):
+    """Replace the formula ranking with residual momentum. Eligibility rules are
+    unchanged; a name the score cannot be computed for becomes ineligible."""
+    for c in candidates:
+        if not c.eligible:
+            continue
+        w = weekly_closes.get(c.symbol)
+        score = _residual_score(w, index_wk, friday, rule) if w is not None else float("nan")
+        if np.isfinite(score):
+            c.score = round(score, 4)
+        else:
+            c.score, c.eligible = None, False
+            c.flags = [*c.flags, "insufficient_history"]
+        c.rank = None
+    eligible = sorted([c for c in candidates if c.eligible], key=lambda c: -c.score)
+    for i, c in enumerate(eligible, start=1):
+        c.rank = i
+    return eligible + [c for c in candidates if not c.eligible]
+
+
+def _smooth_enough(df: pd.DataFrame | None, rule: dict) -> bool:
+    """Research filter. id: keep if ID <= threshold. r2: keep if R^2 >= threshold.
+    An unmeasurable name fails — a filter that cannot see the trend does not pass it."""
+    if rule["kind"] == "id":
+        v = _info_discreteness(df, rule.get("window", 252))
+        return bool(np.isfinite(v) and v <= rule["threshold"])
+    v = _trend_r2(df, rule.get("window", 126))
+    return bool(np.isfinite(v) and v >= rule["threshold"])
+
+
+def _strong_sectors(prices: dict, sector_of: dict, rule: dict) -> set[str]:
+    """Research filter: the sectors in the top `top_frac` by median N-day return.
+
+    Sector momentum = median `lookback`-day return of every universe member with
+    enough history (point-in-time: `prices` is already cut at the Friday).
+    Sectors with fewer than `min_members` measurable names are not ranked, so
+    they never count as strong.
+    """
+    look = int(rule.get("lookback", 126))
+    rets: dict[str, list[float]] = {}
+    for t, df in prices.items():
+        if df is None or len(df) <= look:
+            continue
+        c = df["close"].to_numpy(dtype=float)
+        if c[-1 - look] > 0 and np.isfinite(c[-1]):
+            rets.setdefault(sector_of.get(t[:-3], ""), []).append(c[-1] / c[-1 - look] - 1)
+    med = {s: float(np.median(v)) for s, v in rets.items()
+           if s and len(v) >= int(rule.get("min_members", 3))}
+    ordered = sorted(med, key=med.get, reverse=True)
+    keep = max(1, int(round(len(ordered) * float(rule["top_frac"]))))
+    return set(ordered[:keep])
+
+
+def _rs_above_average(df: pd.DataFrame | None, index_close: pd.Series, window: int) -> bool:
+    """Research filter (Mansfield-style relative strength): the stock / index
+    ratio sits above its own `window`-day average. Unmeasurable names fail."""
+    if df is None or df.empty:
+        return False
+    s = df["close"]
+    s = pd.Series(s.to_numpy(dtype=float), index=s.index.normalize().tz_localize(None)
+                  if s.index.tz is not None else s.index.normalize())
+    joined = pd.concat([s, index_close], axis=1, join="inner").dropna()
+    if len(joined) < window:
+        return False
+    ratio = (joined.iloc[:, 0] / joined.iloc[:, 1]).to_numpy()[-window:]
+    return bool(ratio[-1] > ratio.mean())
+
+
+CPR_KINDS = {"above_tc", "above_tc_ascending"}
+
+
+def _weekly_cpr(df: pd.DataFrame | None, friday: dt.date, weeks_back: int = 0):
+    """Weekly Central Pivot Range (pivot, bottom, top) from the daily bars of
+    the week ending `friday` (or `weeks_back` weeks earlier). None if empty."""
+    if df is None or df.empty:
+        return None
+    hi = friday - dt.timedelta(days=7 * weeks_back)
+    d = df[(df.index.date > hi - dt.timedelta(days=7)) & (df.index.date <= hi)]
+    if d.empty:
+        return None
+    h, l, c = float(d["high"].max()), float(d["low"].min()), float(d["close"].iloc[-1])
+    if not all(map(math.isfinite, (h, l, c))):
+        return None
+    p, bc = (h + l + c) / 3, (h + l) / 2
+    tc = 2 * p - bc
+    return p, min(bc, tc), max(bc, tc)
+
+
+def _cpr_allows(df: pd.DataFrame | None, friday: dt.date, monday_open: float,
+                rule: dict) -> bool:
+    """Research entry filter: Monday's open must clear the top of the CPR built
+    from the week just ended; 'ascending' also needs that pivot above the
+    previous week's. An unmeasurable name fails."""
+    cur = _weekly_cpr(df, friday)
+    if cur is None or not monday_open > cur[2]:
+        return False
+    if rule["kind"] == "above_tc_ascending":
+        prev = _weekly_cpr(df, friday, weeks_back=1)
+        return prev is not None and cur[0] > prev[0]
+    return True
+
+
+def _fib_retracement(df: pd.DataFrame | None, window: int = 126) -> float:
+    """How far the last close has given back the latest swing, as a fraction:
+    swing high = highest close in the window, swing low = lowest close before
+    it. 0 = at the high, 1 = back at the low. NaN if unmeasurable."""
+    if df is None or len(df) < window:
+        return float("nan")
+    c = df["close"].to_numpy(dtype=float)[-window:]
+    if not np.isfinite(c).all():
+        return float("nan")
+    k = int(np.argmax(c))
+    if k == 0:
+        return float("nan")                   # no swing low before the high
+    hi, lo = c[k], float(c[:k].min())
+    if hi <= lo:
+        return float("nan")
+    return float((hi - c[-1]) / (hi - lo))
+
+
 def run_backtest(
     *,
     universe_id: str,
@@ -102,9 +297,40 @@ def run_backtest(
     selection: str = bt_config.SELECTION,
     random_seed: int = 0,
     random_exit_pct: float = bt_config.RANDOM_EXIT_PCT,
+    min_high_proximity: float | None = None,
+    smoothness: dict | None = None,
+    ranking: dict | None = None,
+    sector_momentum: dict | None = None,
+    relative_strength: dict | None = None,
+    renko: dict | None = None,
+    cpr: dict | None = None,
+    fibonacci: dict | None = None,
     progress=None,
 ) -> dict:
     """Simulate the strategy week by week. Returns a result dict (JSON-ready)."""
+    if sector_momentum is not None and not 0 < float(sector_momentum.get("top_frac", 0)) <= 1:
+        raise BacktestError("A sector-momentum filter needs top_frac in (0, 1].")
+    if relative_strength is not None and int(relative_strength.get("window", 0)) < 2:
+        raise BacktestError("A relative-strength filter needs a window of at least 2 days.")
+    if cpr is not None and cpr.get("kind") not in CPR_KINDS:
+        raise BacktestError(f"Unknown CPR rule; use one of {sorted(CPR_KINDS)}.")
+    if fibonacci is not None and not (
+            0 <= float(fibonacci.get("min", -1)) < float(fibonacci.get("max", -1)) <= 1):
+        raise BacktestError("A Fibonacci filter needs 0 <= min < max <= 1.")
+    if renko is not None:
+        if renko.get("kind") not in RENKO_KINDS:
+            raise BacktestError(f"Unknown Renko kind; use one of {sorted(RENKO_KINDS)}.")
+        if renko["kind"] == "pct" and not 0 < float(renko.get("brick_pct", 0)) < 100:
+            raise BacktestError("A percentage Renko exit needs 0 < brick_pct < 100.")
+        if int(renko.get("reversal", 2)) < 1:
+            raise BacktestError("A Renko reversal must be at least 1 brick.")
+    if smoothness is not None:
+        if smoothness.get("kind") not in SMOOTHNESS_KINDS:
+            raise BacktestError(f"Unknown smoothness kind; use one of {sorted(SMOOTHNESS_KINDS)}.")
+        if "threshold" not in smoothness:
+            raise BacktestError("A smoothness filter needs a threshold.")
+    if ranking is not None and ranking.get("kind") != "residual":
+        raise BacktestError("Unknown ranking kind; the only research ranking is 'residual'.")
     if selection not in bt_config.SELECTIONS:
         raise BacktestError(f"Unknown selection {selection!r}; use one of {bt_config.SELECTIONS}.")
     rng = random.Random(random_seed)
@@ -175,6 +401,19 @@ def run_backtest(
             "Pick a fully covered date range or another benchmark.")
 
     tickers = [m.ticker for m in members]
+    weekly_closes = None
+    if ranking is not None:
+        # Research ranking: weekly (W-FRI) closes, built once. A W-FRI bar holds
+        # only sessions up to its Friday, so slicing by date stays point-in-time.
+        weekly_closes = {}
+        for t in tickers:
+            d = price_store.load(t)
+            if d is not None and not d.empty:
+                w = d["close"].resample("W-FRI").last().dropna()
+                weekly_closes[t[:-3]] = (w.index.values.astype("datetime64[D]"),
+                                         w.to_numpy(dtype=float))
+        iw = index_weekly["close"]
+        index_wk = (iw.index.values.astype("datetime64[D]"), iw.to_numpy(dtype=float))
     sector_of = {m.symbol: m.sector for m in members}
     sleeve_of = {m.symbol: m.sleeve for m in members}
     micro = universe.microcap_symbols(members)
@@ -210,6 +449,7 @@ def run_backtest(
         unfilled_buys: list[str] = []
         unfilled_exits: list[str] = []
         blocked_buys: list[str] = []
+        entry_filtered: list[str] = []
         candidates = []
 
         if regime == strategy.RED:
@@ -219,6 +459,9 @@ def run_backtest(
                 [(m.ticker, m.sector, m.symbol) for m in members], prices, compiled,
                 ScannerFilters(as_of=friday),      # so stale prices are caught here too
             )
+            if ranking is not None:
+                candidates = _rerank_residual(candidates, weekly_closes, index_wk,
+                                              friday, ranking)
             if selection == "random":
                 # No-skill baseline: chance replaces the ranking, nothing else.
                 # Exits at the strategy's measured rate; buys drawn from every
@@ -252,6 +495,32 @@ def run_backtest(
                              if not r.struck]
             else:
                 survivors = shortlist     # research knob: every shortlisted name passes
+            if min_high_proximity is not None:
+                # Research filter: buy only names within X of their 52-week high.
+                # Eliminate-only, like the veto ladder; holdings are not affected.
+                survivors = [r for r in survivors
+                             if _high_proximity(prices.get(f"{r.symbol}.NS"))
+                             >= min_high_proximity]
+            if smoothness is not None:
+                survivors = [r for r in survivors
+                             if _smooth_enough(prices.get(f"{r.symbol}.NS"), smoothness)]
+            if sector_momentum is not None:
+                strong = _strong_sectors(prices, sector_of, sector_momentum)
+                survivors = [r for r in survivors if r.sector in strong]
+            if relative_strength is not None:
+                ic = index_daily["close"]
+                ic = ic[ic.index.date <= friday]
+                ic = pd.Series(ic.to_numpy(dtype=float),
+                               index=ic.index.normalize().tz_localize(None)
+                               if ic.index.tz is not None else ic.index.normalize())
+                survivors = [r for r in survivors
+                             if _rs_above_average(prices.get(f"{r.symbol}.NS"), ic,
+                                                  int(relative_strength["window"]))]
+            if fibonacci is not None:
+                lo, hi = float(fibonacci["min"]), float(fibonacci["max"])
+                w = int(fibonacci.get("window", 126))
+                survivors = [r for r in survivors
+                             if lo <= _fib_retracement(prices.get(f"{r.symbol}.NS"), w) <= hi]
 
             remaining = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
                          for s in keep]
@@ -303,6 +572,10 @@ def run_backtest(
                     if px is None:
                         unfilled_buys.append(b.symbol)
                         continue
+                    if cpr is not None and not _cpr_allows(
+                            prices.get(f"{b.symbol}.NS"), friday, px, cpr):
+                        entry_filtered.append(b.symbol)    # slot stays empty this week
+                        continue
                     # Not enough cash for a full position: defer it, exactly as
                     # the live Monday plan does — never open an undersized one.
                     if pf.cash < budget_each * bt_config.MIN_FILL_FRACTION:
@@ -318,7 +591,8 @@ def run_backtest(
 
         # --- through the week: stops --------------------------------------
         next_friday = fridays[i + 1]
-        stop_hits = _apply_stops(pf, tickers, monday, next_friday, traded_value)
+        stop_hits = _apply_stops(pf, tickers, monday, next_friday, traded_value,
+                                 renko=renko)
         traded_value = stop_hits["traded_value"]
 
         # --- mark to market at the next Friday close ----------------------
@@ -353,6 +627,7 @@ def run_backtest(
             "deferred": deferred,                 # selected, but not enough cash
             "unfilled_buys": unfilled_buys, "unfilled_exits": unfilled_exits,
             "blocked_buys": blocked_buys,
+            "entry_filtered": entry_filtered,
             "stops_hit": stop_hits["symbols"],
             "held": pf.symbols(), "equity": round(eq, 2),
             "eligible": sum(1 for c in candidates if c.eligible),
@@ -367,17 +642,60 @@ def run_backtest(
         alt_opt=alt_opt, alt_allocation_pct=alt_allocation_pct, clipped=clipped,
         cash_yield_pct=cash_yield_pct, apply_technical_veto=apply_technical_veto,
         selection=selection, random_seed=random_seed, random_exit_pct=random_exit_pct,
-        requested_start=start,
+        min_high_proximity=min_high_proximity, smoothness=smoothness, ranking=ranking,
+        sector_momentum=sector_momentum, relative_strength=relative_strength,
+        renko=renko, cpr=cpr, fibonacci=fibonacci, requested_start=start,
         position_weight_pct=position_weight_pct, stop_multiplier=stop_multiplier,
         cost_bps=cost_bps, slippage_bps=slippage_bps, members=members,
     )
 
 
+RENKO_KINDS = {"pct", "atr"}
+
+
+def _atr(df: pd.DataFrame, before: dt.date, n: int = 14) -> float:
+    """Mean true range of the `n` sessions strictly before `before`."""
+    d = df[df.index.date < before]
+    if len(d) < n + 1:
+        return float("nan")
+    h, l, c = (d[k].to_numpy(dtype=float) for k in ("high", "low", "close"))
+    tr = np.maximum(h[1:] - l[1:], np.maximum(abs(h[1:] - c[:-1]), abs(l[1:] - c[:-1])))
+    return float(tr[-n:].mean())
+
+
+class _Renko:
+    """Close-based Renko on one holding, anchored at the entry fill.
+
+    Up-bricks are added while the close clears the next brick; the exit fires
+    on a close `reversal` bricks below the top brick. pct: bricks are a fixed
+    percentage (multiplicative). atr: bricks are a fixed amount, `atr_mult` x
+    the 14-day ATR measured before entry.
+    """
+
+    def __init__(self, rule: dict, base: float, atr: float):
+        self.kind, self.rev = rule["kind"], int(rule.get("reversal", 2))
+        self.top = base
+        self.b = float(rule["brick_pct"]) / 100 if self.kind == "pct" \
+            else float(rule.get("atr_mult", 1.0)) * atr
+
+    def exit_on(self, close: float) -> bool:
+        if self.kind == "pct":
+            while close >= self.top * (1 + self.b):
+                self.top *= 1 + self.b
+            return close <= self.top * (1 - self.b) ** self.rev
+        while close >= self.top + self.b:
+            self.top += self.b
+        return close <= self.top - self.rev * self.b
+
+
 def _apply_stops(pf: Portfolio, tickers: list[str], start: dt.date | None,
-                 end: dt.date | None, traded_value: float) -> dict:
+                 end: dt.date | None, traded_value: float,
+                 renko: dict | None = None) -> dict:
     """Close any position whose daily LOW pierced its stop during the week.
 
     Fill = min(stop, that day's open), less configured slippage.
+    With a research `renko` rule, a Renko reversal on a day's CLOSE also exits,
+    filled at that close less slippage (the hard stop is checked first each day).
     """
     hits: list[str] = []
     if start is None or end is None:
@@ -388,8 +706,32 @@ def _apply_stops(pf: Portfolio, tickers: list[str], start: dt.date | None,
         df = price_store.get(f"{sym}.NS", as_of=end)
         if df is None:
             continue
+        bricks = None
+        if renko is not None:
+            atr = _atr(df, h.entry_date) if renko["kind"] == "atr" else 0.0
+            if np.isfinite(atr) and atr >= 0:
+                bricks = _Renko(renko, h.entry_price, atr)
+            if bricks is not None and not bricks.b > 0:
+                bricks = None                  # a zero brick would never move
+                # Replay the closes already seen since entry, so the top brick
+                # is where it was at the start of this week.
+                for c in df["close"][(df.index.date >= h.entry_date)
+                                     & (df.index.date < start)].to_numpy(dtype=float):
+                    bricks.exit_on(c)
         window = df[(df.index.date >= start) & (df.index.date <= end)]
         for ts, row in window.iterrows():
+            if bricks is not None and ts.date() >= h.entry_date:
+                close = float(row["close"])
+                renko_hit = math.isfinite(close) and bricks.exit_on(close)
+            else:
+                renko_hit = False
+            if float(row["low"]) > h.stop_price and renko_hit:
+                fill = pf.costs.fill_price(close, "sell")
+                t = pf.sell(sym, fill, ts.date(), reason="renko_exit", fill_price=fill)
+                if t:
+                    traded_value += t.value
+                    hits.append(sym)
+                break
             if float(row["low"]) <= h.stop_price:
                 day_open = float(row["open"])
                 if not math.isfinite(day_open) or day_open <= 0:
@@ -444,7 +786,9 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
               alt_opt=None, alt_allocation_pct=100.0, clipped=None,
               requested_start=None, cash_yield_pct=0.0,
               apply_technical_veto=True, selection="rank", random_seed=0,
-              random_exit_pct=0.0) -> dict:
+              random_exit_pct=0.0, min_high_proximity=None, smoothness=None,
+              ranking=None, sector_momentum=None, relative_strength=None,
+              renko=None, cpr=None, fibonacci=None) -> dict:
     curve = pd.Series(
         [r["equity"] for r in equity_rows],
         index=pd.to_datetime([r["date"] for r in equity_rows]),
@@ -483,6 +827,14 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
             "apply_tax": pf.tax is not None,
             "apply_technical_veto": apply_technical_veto,
             "selection": selection,
+            "min_high_proximity": min_high_proximity,
+            "smoothness": smoothness,
+            "ranking": ranking,
+            "sector_momentum": sector_momentum,
+            "relative_strength": relative_strength,
+            "renko": renko,
+            "cpr": cpr,
+            "fibonacci": fibonacci,
             **({"random_seed": random_seed, "random_exit_pct": random_exit_pct}
                if selection == "random" else {}),
         },
@@ -510,7 +862,37 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
             f"RANDOM PICKS (seed {random_seed}): buys are drawn at random from the names "
             f"the scan let through and holdings exit with a {random_exit_pct:g}% weekly "
             "chance instead of on rank. A no-skill baseline, not the strategy."
-        ] if selection == "random" else []) + [
+        ] if selection == "random" else []) + ([
+            f"52-WEEK-HIGH FILTER: new buys must close within "
+            f"{(1 - min_high_proximity) * 100:g}% of their 52-week high. A research rule, "
+            "not part of the live strategy."
+        ] if min_high_proximity is not None else []) + ([
+            f"SMOOTHNESS FILTER ({smoothness}): new buys must pass a trend-smoothness "
+            "test. A research rule, not part of the live strategy."
+        ] if smoothness is not None else []) + ([
+            f"RESIDUAL-MOMENTUM RANKING ({ranking}): the formula ranking is replaced. "
+            "A research rule, not part of the live strategy."
+        ] if ranking is not None else []) + ([
+            f"SECTOR-MOMENTUM FILTER ({sector_momentum}): new buys must come from the "
+            "strongest sectors by median member return. A research rule, not part of the "
+            "live strategy."
+        ] if sector_momentum is not None else []) + ([
+            f"RELATIVE-STRENGTH FILTER ({relative_strength}): new buys must have a "
+            "stock/index ratio above its own average. A research rule, not part of the "
+            "live strategy."
+        ] if relative_strength is not None else []) + ([
+            f"RENKO EXIT ({renko}): holdings also exit on a Renko reversal of the daily "
+            "close, filled at that close less slippage. A research rule, not part of the "
+            "live strategy."
+        ] if renko is not None else []) + ([
+            f"CPR ENTRY FILTER ({cpr}): a selected buy is skipped unless Monday's open "
+            "clears the weekly Central Pivot Range; its slot stays empty that week. A "
+            "research rule, not part of the live strategy."
+        ] if cpr is not None else []) + ([
+            f"FIBONACCI ENTRY FILTER ({fibonacci}): new buys must sit inside the given "
+            "retracement band of their latest 6-month swing. A research rule, not part of "
+            "the live strategy."
+        ] if fibonacci is not None else []) + [
             "Fixed universe (today's index membership applied to all history) — "
             "survivorship bias flatters these results.",
             "The fundamental veto (pledging, interest coverage, pending actions) is not "
