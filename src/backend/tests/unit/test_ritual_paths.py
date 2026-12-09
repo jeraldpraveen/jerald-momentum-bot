@@ -422,6 +422,8 @@ def test_a_reachable_list_with_nothing_on_it_is_a_real_all_clear(at_step4, now_i
 # `refresh_auto` ('re-pull interest coverage from Yahoo') and nothing reads it. The
 # cached figure — up to 30 days old, or a cached failure — is used regardless.
 def test_refresh_auto_forces_a_new_interest_coverage_pull(at_step4, monkeypatch, now_ist):  # noqa: F811
+    # Pins the pre-v2.6 behaviour; check 2 is retired by default (Spec v2.6).
+    monkeypatch.setattr(fundamental_service.config, "INTEREST_COVERAGE_VETO", True)
     seen = []
     monkeypatch.setattr(fundamental_service.fundamentals, "get_interest_coverage",
                         lambda ticker, *a, **kw: seen.append(kw) or 3.0)

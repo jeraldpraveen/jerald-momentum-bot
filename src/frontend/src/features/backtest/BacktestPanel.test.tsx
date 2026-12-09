@@ -64,7 +64,16 @@ describe("BacktestPanel — Spec v2.3 run options", () => {
     await waitFor(() => expect(api.startBacktest).toHaveBeenCalledTimes(1));
     expect(api.startBacktest.mock.calls[0][0]).toMatchObject({
       universe_id: "midsmall400", apply_tax: true, cash_yield_pct: 6.5, benchmark_id: null,
+      red_action: "tighten", red_tighten_pct: 10,          // Spec v2.6: X3, the live rule
     });
+  });
+
+  it("can re-run the pre-v2.6 sell-everything RED rule", async () => {
+    await ready();
+    fireEvent.change(screen.getByLabelText("RED weeks"), { target: { value: "exit_all" } });
+    fireEvent.click(screen.getByText("Run backtest"));
+    await waitFor(() => expect(api.startBacktest).toHaveBeenCalledTimes(1));
+    expect(api.startBacktest.mock.calls[0][0]).toMatchObject({ red_action: "exit_all" });
   });
 
   it("sends the chosen benchmark and the tax switch", async () => {

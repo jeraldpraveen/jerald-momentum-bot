@@ -173,6 +173,40 @@ class Portfolio:
         self.trades.append(trade)
         return trade
 
+    def trim(self, symbol: str, fraction: float, reference_price: float, on: dt.date,
+             *, reason: str = "") -> Trade | None:
+        """Sell `fraction` of a position (research knob). Cost basis, charges and
+        tax are taken pro rata; the rest of the holding keeps its entry and stop.
+        Selling every share is a plain `sell`."""
+        h = self.holdings.get(symbol)
+        if h is None or not 0 < fraction <= 1:
+            return None
+        qty = int(h.qty * fraction)
+        if qty < 1:
+            return None
+        if qty >= h.qty:
+            return self.sell(symbol, reference_price, on, reason=reason)
+        price = self.costs.fill_price(reference_price, "sell")
+        value = qty * price
+        charges = self.costs.charges(value)
+        basis = h.basis() * qty / h.qty
+
+        self.cash += value - charges
+        h.cost = h.basis() - basis
+        h.qty -= qty
+
+        pnl = (value - charges) - basis
+        tax = 0.0
+        if self.tax is not None:
+            tax = self.tax.realise(on, pnl, (on - h.entry_date).days)
+            self.cash -= tax
+
+        trade = Trade(date=on, symbol=symbol, side="sell", qty=qty, price=round(price, 4),
+                      value=round(value, 2), charges=round(charges, 2), reason=reason,
+                      pnl=round(pnl, 2), tax=round(tax, 2))
+        self.trades.append(trade)
+        return trade
+
     def liquidate(self, prices: dict[str, float], on: dt.date, reason: str) -> list[Trade]:
         """Sell everything priceable (RED regime). Unpriceable names are held."""
         out: list[Trade] = []

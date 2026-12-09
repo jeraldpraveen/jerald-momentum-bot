@@ -40,6 +40,7 @@ from . import metrics as metrics_mod
 from . import price_store, universe
 from . import tax as tax_mod
 from .costs import CostModel
+from . import fundamentals_pit as fpit
 from .portfolio import Portfolio
 
 log = logging.getLogger(__name__)
@@ -303,15 +304,39 @@ def run_backtest(
     sector_momentum: dict | None = None,
     relative_strength: dict | None = None,
     renko: dict | None = None,
+    technical_overrides: dict | None = None,
+    red_action: str = "exit_all",
+    red_tighten_pct: float = 10.0,
+    red_trim_pct: float = 50.0,
     cpr: dict | None = None,
     fibonacci: dict | None = None,
+    reentry: dict | None = None,
+    fundamental_filter: dict | None = None,
     progress=None,
 ) -> dict:
     """Simulate the strategy week by week. Returns a result dict (JSON-ready)."""
+    fund_pit = None
+    if fundamental_filter is not None:
+        if not fundamental_filter or not set(fundamental_filter) <= set(fpit.FILTER_KEYS):
+            raise BacktestError(
+                f"fundamental_filter may only set {sorted(fpit.FILTER_KEYS)} (at least one).")
+        fund_pit = fpit.FundamentalsPIT()
+    fund_checked = fund_struck = fund_unknown = 0
+    if reentry is not None and reentry.get("max_wait_weeks") is not None \
+            and int(reentry["max_wait_weeks"]) < 1:
+        raise BacktestError("A re-entry wait window must be at least 1 week (or None).")
     if sector_momentum is not None and not 0 < float(sector_momentum.get("top_frac", 0)) <= 1:
         raise BacktestError("A sector-momentum filter needs top_frac in (0, 1].")
     if relative_strength is not None and int(relative_strength.get("window", 0)) < 2:
         raise BacktestError("A relative-strength filter needs a window of at least 2 days.")
+    if red_action not in RED_ACTIONS:
+        raise BacktestError(f"Unknown red_action {red_action!r}; use one of {sorted(RED_ACTIONS)}.")
+    if not 0 < red_trim_pct < 100:
+        raise BacktestError("red_trim_pct must be between 0 and 100.")
+    if not 0 < red_tighten_pct < 100:
+        raise BacktestError("red_tighten_pct must be between 0 and 100.")
+    if technical_overrides is not None and not set(technical_overrides) <= TECHNICAL_KNOBS:
+        raise BacktestError(f"technical_overrides may only set {sorted(TECHNICAL_KNOBS)}.")
     if cpr is not None and cpr.get("kind") not in CPR_KINDS:
         raise BacktestError(f"Unknown CPR rule; use one of {sorted(CPR_KINDS)}.")
     if fibonacci is not None and not (
@@ -418,6 +443,13 @@ def run_backtest(
     sleeve_of = {m.symbol: m.sleeve for m in members}
     micro = universe.microcap_symbols(members)
 
+    trimmed: set[str] = set()          # red_action='half': names cut to half this RED spell
+    # reentry research knob: anchor = the entry fill of a name's last RANKED buy;
+    # after any exit the name waits (pending) for price to come back to it.
+    anchor: dict[str, float] = {}
+    pending: dict[str, tuple[float, str, dt.date]] = {}   # sym -> (price, "up"|"down", since)
+    reentered: set[str] = set()        # held as a re-entry: no rank exit, stop only
+    n_trades_seen = 0
     weekly_cash_yield = (1 + cash_yield_pct / 100) ** (1 / metrics_mod.WEEKS_PER_YEAR) - 1
     pf = Portfolio(cash=starting_capital, costs=costs,
                    tax=tax_mod.TaxLedger() if apply_tax else None)
@@ -452,8 +484,16 @@ def run_backtest(
         entry_filtered: list[str] = []
         candidates = []
 
-        if regime == strategy.RED:
+        trims: list[str] = []
+        topups: list[str] = []
+        red_exits: set[str] = set()
+        if regime == strategy.RED and red_action == "half":
+            # Research knob: halve each holding once per RED spell; the rest
+            # stays, protected by its own stop.
+            trims = [s for s in pf.symbols() if s not in trimmed]
+        elif regime == strategy.RED and red_action == "exit_all":
             exits = pf.symbols()
+            red_exits = set(exits)
         else:
             candidates = strategy.build_candidates(
                 [(m.ticker, m.sector, m.symbol) for m in members], prices, compiled,
@@ -480,10 +520,11 @@ def run_backtest(
                         for s in pf.symbols()]
                 audit = strategy.audit_holdings(held, candidates,
                                                 rank_threshold=rank_exit_threshold)
-                exits = [a.symbol for a in audit if a.exit_flagged]
+                exits = [a.symbol for a in audit
+                         if a.exit_flagged and a.symbol not in reentered]
 
                 # Ranks 1..N only, minus what we already hold and what we're exiting.
-                keep = {a.symbol for a in audit if not a.exit_flagged}
+                keep = {a.symbol for a in audit if a.symbol not in exits}
                 shortlist = [
                     strategy.RankedName(c.symbol, c.rank, c.sector)
                     for c in candidates
@@ -491,7 +532,8 @@ def run_backtest(
                     and c.symbol not in keep and c.symbol not in exits
                 ]
             if apply_technical_veto:
-                survivors = [r for r in strategy.evaluate_technical(shortlist, prices)
+                survivors = [r for r in strategy.evaluate_technical(
+                                 shortlist, prices, **(technical_overrides or {}))
                              if not r.struck]
             else:
                 survivors = shortlist     # research knob: every shortlisted name passes
@@ -522,6 +564,24 @@ def run_backtest(
                 survivors = [r for r in survivors
                              if lo <= _fib_retracement(prices.get(f"{r.symbol}.NS"), w) <= hi]
 
+            if fund_pit is not None:
+                # Research filter: point-in-time quarterly results (announced
+                # strictly before this Friday). Unknown passes; eliminate only.
+                kept_s = []
+                for r in survivors:
+                    df = prices.get(f"{r.symbol}.NS")
+                    px = float(df["close"].iloc[-1]) if df is not None and not df.empty else None
+                    ok, known = fpit.passes(fund_pit.metrics(r.symbol, friday, px),
+                                            fundamental_filter)
+                    fund_checked += 1
+                    fund_unknown += not known
+                    if ok:
+                        kept_s.append(r)
+                    else:
+                        fund_struck += 1
+                        entry_filtered.append(r.symbol)
+                survivors = kept_s
+
             remaining = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
                          for s in keep]
             caps = strategy.apply_caps(
@@ -529,6 +589,20 @@ def run_backtest(
                 remaining, micro,
             )
             buys = caps.buys
+            if regime == strategy.RED:
+                # Research RED actions (freeze / losers / tighten): the usual
+                # rank exits still run, but nothing new is bought in RED.
+                buys = []
+                if red_action == "losers":
+                    red_exits = {s for s in pf.symbols() if s not in exits
+                                 and closes.get(s) is not None
+                                 and closes[s] < pf.holdings[s].entry_price}
+                    exits = exits + sorted(red_exits)
+                elif red_action == "tighten":
+                    for s in pf.symbols():
+                        if closes.get(s) is not None:
+                            h = pf.holdings[s]   # ratchet: a stop is never lowered
+                            h.stop_price = max(h.stop_price, closes[s] * (1 - red_tighten_pct / 100))
 
         # --- Monday open: execute -----------------------------------------
         monday = _next_session(index_days, friday)
@@ -538,11 +612,19 @@ def run_backtest(
 
             alt_open = _open_price(price_store.get(alt_ticker, as_of=monday), monday)                 if alt_ticker else None
 
+            for sym in trims:                                   # red_action='half'
+                px = opens.get(sym)
+                if px is not None:
+                    t = pf.trim(sym, red_trim_pct / 100, px, monday, reason="regime_red_half")
+                    if t:
+                        traded_value += t.value
+                    trimmed.add(sym)
+
             for sym in exits:                                   # sells first
                 px = opens.get(sym)
                 if px is not None:
                     t = pf.sell(sym, px, monday,
-                                reason="regime_red" if regime == strategy.RED else "rank_exit")
+                                reason="regime_red" if sym in red_exits else "rank_exit")
                     if t:
                         traded_value += t.value
                 else:
@@ -564,6 +646,21 @@ def run_backtest(
 
             if regime != strategy.RED:
                 budget_each = pf.equity({**closes}) * position_weight_pct / 100
+                # red_action='half': back to GREEN, restore halved holdings
+                # that survived the audit to a full position first.
+                for sym in sorted(trimmed):
+                    px = opens.get(sym)
+                    if sym in pf.holdings and sym not in exits and px:
+                        need = budget_each - pf.holdings[sym].qty * px
+                        if need > px and pf.cash > px:
+                            t = pf.buy(sym, px, min(need, pf.cash), monday,
+                                       stop_multiplier=stop_multiplier,
+                                       sector=sector_of.get(sym, ""),
+                                       sleeve=sleeve_of.get(sym, ""), reason="regime_green_topup")
+                            if t:
+                                traded_value += t.value
+                                topups.append(sym)
+                trimmed.clear()
                 for b in buys:
                     if unfilled_exits:
                         blocked_buys.append(b.symbol)
@@ -588,12 +685,72 @@ def run_backtest(
                                reason=f"rank_{b.rank}")
                     if t:
                         traded_value += t.value
+                        if reentry is not None:          # a ranked buy resets the anchor
+                            anchor[b.symbol] = pf.holdings[b.symbol].entry_price
+                            pending.pop(b.symbol, None)
+                            reentered.discard(b.symbol)
 
         # --- through the week: stops --------------------------------------
         next_friday = fridays[i + 1]
-        stop_hits = _apply_stops(pf, tickers, monday, next_friday, traded_value,
-                                 renko=renko)
-        traded_value = stop_hits["traded_value"]
+        reentries: list[str] = []
+        if reentry is None:
+            stop_hits = _apply_stops(pf, tickers, monday, next_friday, traded_value,
+                                     renko=renko)
+            traded_value = stop_hits["traded_value"]
+        else:
+            # Day by day, so a name stopped on Tuesday can be re-bought on
+            # Thursday and a Wednesday re-entry is stop-checked from Thursday.
+            stop_hits = {"symbols": [], "traded_value": traded_value}
+            n_trades_seen = _arm_reentries(pf, anchor, pending, reentered, n_trades_seen,
+                                           bool(reentry.get("only_after_loss")))
+            days = [d for d in index_days if monday is not None and monday <= d <= next_friday]
+            max_wait = reentry.get("max_wait_weeks")
+            for day in days:
+                h = _apply_stops(pf, tickers, day, day, stop_hits["traded_value"], renko=renko)
+                stop_hits["symbols"] += h["symbols"]
+                stop_hits["traded_value"] = h["traded_value"]
+                n_trades_seen = _arm_reentries(pf, anchor, pending, reentered, n_trades_seen,
+                                           bool(reentry.get("only_after_loss")))
+                if regime == strategy.RED:
+                    continue                          # no buys of any kind in RED
+                for sym in sorted(pending):
+                    price, side, since = pending[sym]
+                    if max_wait is not None and (day - since).days > 7 * int(max_wait):
+                        del pending[sym]
+                        continue
+                    if day <= since or sym in pf.holdings:
+                        continue
+                    df = price_store.get(f"{sym}.NS", as_of=day)
+                    if df is None or df.empty or df.index[-1].date() != day:
+                        continue
+                    row = df.iloc[-1]
+                    o, hi, lo = float(row["open"]), float(row["high"]), float(row["low"])
+                    if side == "up" and hi >= price:
+                        ref = max(o, price)          # buy-stop: a gap up fills at the open
+                    elif side == "down" and lo <= price:
+                        ref = min(o, price)          # limit: a gap down fills at the open
+                    else:
+                        continue
+                    held = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
+                            for s in pf.symbols()]
+                    fit = strategy.apply_caps(
+                        [strategy.RankedName(sym, 1, sector_of.get(sym, ""))], held, micro)
+                    if not fit.buys:
+                        continue                      # no slot / sector or microcap cap
+                    budget = pf.equity({**closes}) * position_weight_pct / 100
+                    if pf.cash < budget * bt_config.MIN_FILL_FRACTION:
+                        continue
+                    t = pf.buy(sym, ref, min(budget, pf.cash), day,
+                               stop_multiplier=stop_multiplier,
+                               sector=sector_of.get(sym, ""), sleeve=sleeve_of.get(sym, ""),
+                               reason="reentry")
+                    if t:
+                        stop_hits["traded_value"] += t.value
+                        pending.pop(sym, None)
+                        reentered.add(sym)
+                        reentries.append(sym)
+                n_trades_seen = len(pf.trades)
+            traded_value = stop_hits["traded_value"]
 
         # --- mark to market at the next Friday close ----------------------
         mark_date = next_friday
@@ -628,6 +785,7 @@ def run_backtest(
             "unfilled_buys": unfilled_buys, "unfilled_exits": unfilled_exits,
             "blocked_buys": blocked_buys,
             "entry_filtered": entry_filtered,
+            "reentries": reentries,
             "stops_hit": stop_hits["symbols"],
             "held": pf.symbols(), "equity": round(eq, 2),
             "eligible": sum(1 for c in candidates if c.eligible),
@@ -644,13 +802,36 @@ def run_backtest(
         selection=selection, random_seed=random_seed, random_exit_pct=random_exit_pct,
         min_high_proximity=min_high_proximity, smoothness=smoothness, ranking=ranking,
         sector_momentum=sector_momentum, relative_strength=relative_strength,
-        renko=renko, cpr=cpr, fibonacci=fibonacci, requested_start=start,
+        renko=renko, cpr=cpr, fibonacci=fibonacci, reentry=reentry,
+        fundamental_filter=fundamental_filter,
+        fund_counts=(fund_checked, fund_struck, fund_unknown),
+        technical_overrides=technical_overrides, red_action=red_action,
+        red_tighten_pct=red_tighten_pct, red_trim_pct=red_trim_pct, requested_start=start,
         position_weight_pct=position_weight_pct, stop_multiplier=stop_multiplier,
         cost_bps=cost_bps, slippage_bps=slippage_bps, members=members,
     )
 
 
 RENKO_KINDS = {"pct", "atr"}
+RED_ACTIONS = {"exit_all", "half", "freeze", "losers", "tighten"}
+TECHNICAL_KNOBS = {"trend_period", "extension_period", "rsi_period",
+                   "max_extension_pct", "max_rsi"}
+
+
+def _arm_reentries(pf: Portfolio, anchor: dict, pending: dict, reentered: set,
+                   seen: int, only_after_loss: bool = False) -> int:
+    """reentry knob: every sell since trade `seen` of a name with an anchor puts
+    it on the waiting list — wait to rise to the anchor if it was sold below
+    it, to fall back to it if sold above. With `only_after_loss`, a sale that
+    made money (net of charges) arms nothing. Returns the new trade count."""
+    for t in pf.trades[seen:]:
+        if t.side == "sell" and t.symbol in anchor and t.symbol not in pf.holdings:
+            reentered.discard(t.symbol)
+            if only_after_loss and (t.pnl or 0.0) >= 0:
+                continue
+            p = anchor[t.symbol]
+            pending[t.symbol] = (p, "up" if t.price < p else "down", t.date)
+    return len(pf.trades)
 
 
 def _atr(df: pd.DataFrame, before: dt.date, n: int = 14) -> float:
@@ -788,7 +969,10 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
               apply_technical_veto=True, selection="rank", random_seed=0,
               random_exit_pct=0.0, min_high_proximity=None, smoothness=None,
               ranking=None, sector_momentum=None, relative_strength=None,
-              renko=None, cpr=None, fibonacci=None) -> dict:
+              renko=None, cpr=None, fibonacci=None, reentry=None, fundamental_filter=None,
+              fund_counts=(0, 0, 0), technical_overrides=None,
+              red_action="exit_all", red_tighten_pct=10.0,
+              red_trim_pct=50.0) -> dict:
     curve = pd.Series(
         [r["equity"] for r in equity_rows],
         index=pd.to_datetime([r["date"] for r in equity_rows]),
@@ -835,6 +1019,14 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
             "renko": renko,
             "cpr": cpr,
             "fibonacci": fibonacci,
+            "reentry": reentry,
+            "fundamental_filter": fundamental_filter,
+            "fundamental_checks": dict(zip(("checked", "struck", "unknown"), fund_counts))
+            if fundamental_filter is not None else None,
+            "technical_overrides": technical_overrides,
+            "red_action": red_action,
+            **({"red_tighten_pct": red_tighten_pct} if red_action == "tighten" else {}),
+            **({"red_trim_pct": red_trim_pct} if red_action == "half" else {}),
             **({"random_seed": random_seed, "random_exit_pct": random_exit_pct}
                if selection == "random" else {}),
         },
@@ -892,7 +1084,30 @@ def _assemble(pf, equity_rows, weekly_log, exposure, traded_value, *, bench_opt,
             f"FIBONACCI ENTRY FILTER ({fibonacci}): new buys must sit inside the given "
             "retracement band of their latest 6-month swing. A research rule, not part of "
             "the live strategy."
-        ] if fibonacci is not None else []) + [
+        ] if fibonacci is not None else []) + ([
+            f"RE-ENTRY AT ORIGINAL PRICE ({reentry}): after any exit, a name is re-bought "
+            "the day its price returns to the entry fill of its last ranked buy (GREEN "
+            "weeks only, spare slots and the usual caps); a re-entry has no rank exit, only "
+            "the 20% stop and the RED exit. A research rule, not part of the live strategy."
+        ] if reentry is not None else []) + ([
+            f"FUNDAMENTAL FILTER ({fundamental_filter}): buys must pass point-in-time quarterly "
+            "results from NSE XBRL filings (announced before the decision Friday; data from "
+            "mid-2018). Unknown values pass. A research rule, not part of the live strategy."
+        ] if fundamental_filter is not None else []) + ([
+            f"TECHNICAL VETO LOOSENED ({technical_overrides}): the live veto thresholds "
+            "are overridden. A research rule, not part of the live strategy."
+        ] if technical_overrides else []) + ([
+            {"half": f"PARTIAL EXIT ON RED: a RED week sells {red_trim_pct:g}% of each holding "
+                     "instead of all of it; cut holdings are topped back up when GREEN returns.",
+             "freeze": "FREEZE ON RED: a RED week buys nothing but sells nothing for the "
+                       "regime; holdings keep their stop and rank exit.",
+             "losers": "SELL LOSERS ON RED: a RED week sells only holdings below their entry "
+                       "price; the rest keep their stop and rank exit; nothing is bought.",
+             "tighten": f"TIGHTEN STOPS ON RED: a RED week raises each stop to {red_tighten_pct:g}% "
+                        "below that Friday's close (never lowers it); nothing is sold for the regime or "
+                        "bought.",
+             }[red_action] + " A research rule, not part of the live strategy."
+        ] if red_action != "exit_all" else []) + [
             "Fixed universe (today's index membership applied to all history) — "
             "survivorship bias flatters these results.",
             "The fundamental veto (pledging, interest coverage, pending actions) is not "

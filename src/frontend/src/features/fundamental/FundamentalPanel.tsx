@@ -26,9 +26,9 @@ function Verdict({ c }: { c: CheckResult }) {
   return <span className={`verdict-tag ${cls}`} title={c.detail}>{c.verdict}</span>;
 }
 
-// Step-4 — Fundamental veto (Part D checks 1/2/6/7), eliminate-only.
-// Interest coverage is auto-fetched and pre-filled; every value stays editable
-// so you can verify and correct it. Blank = "unverified" -> passes with a flag.
+// Step-4 — Fundamental veto (Part D checks 1/6/7), eliminate-only. Check 2
+// (interest coverage) was retired in Spec v2.6. Every value stays editable so
+// you can verify and correct it. Blank = "unverified" -> passes with a flag.
 export function FundamentalPanel({ cycle, onCycleChange }: Props) {
   const step = cycle.steps.part_d_fundamental;
   const out = step.output;
@@ -86,18 +86,22 @@ export function FundamentalPanel({ cycle, onCycleChange }: Props) {
           <span className="verdict-tag v-strike">strike</span> fails the rule → eliminated ·{" "}
           <span className="verdict-tag v-unver">unverified</span> nothing entered yet — <em>passes
           anyway</em>, just flagged ·{" "}
-          <span className="verdict-tag v-na">n/a</span> rule doesn't apply (financials)
+          <span className="verdict-tag v-na">n/a</span> rule doesn't apply
         </div>
         <div className="legend-cols">
           <b>MC</b> = moneycontrol (charts pledging directly). <b>SCR</b> = screener company page —
           one stop for <i>both</i> manual checks: Cons box (Ctrl+F "pled") and Announcements →
           <i>Important</i> tab. &nbsp;<b>Pledging %</b> — % of promoter shares pledged as loan
-          collateral; &gt; 20% strikes. &nbsp;<b>Int. cover</b> — interest-coverage ratio, EBIT ÷ interest
-          expense: how many times operating profit covers the interest bill. Auto-fetched;
-          type only to override. &lt; 2 strikes (debt distress); n/a for financials.
+          collateral; &gt; 20% strikes. (Interest coverage was retired as a check in Spec v2.6:
+          backtests showed it struck indebted turnarounds that momentum ranks correctly.)
           &nbsp;<b>Pending action</b> — NSE ASM/GSM surveillance is checked automatically and
-          strikes on its own; mark <i>none</i> only after you've also glanced at announcements
-          (mergers, SEBI cases) via the SCR link. &nbsp;<b>Listed</b> — auto from price history.
+          strikes on its own. For the rest, read 90 days of announcements via the SCR link (Strategy
+          2.9.6). Strike, citing the filing in Note, for: an open scheme that changes the share
+          capital (wholly-owned subsidiary mergers with no shares issued don't count, once
+          confirmed); an open offer or announced, unexecuted promoter sale; a demand of at least 5% of
+          market cap or one that halts operations; equity issuance in flight of at least 10% dilution,
+          or a reported deviation in the use of proceeds; SEBI orders, insolvency, default, or
+          auditor exit. Completed events don't count. Unread means unverified, not none. &nbsp;<b>Listed</b> — auto from price history.
         </div>
       </div>
 
@@ -141,7 +145,6 @@ export function FundamentalPanel({ cycle, onCycleChange }: Props) {
                 <tr>
                   <th className="num">#</th><th>Symbol</th><th>Sector</th>
                   <th className="num">Pledging % <span className="th-hint">you enter</span></th>
-                  <th className="num">Int. cover <span className="th-hint">auto</span></th>
                   <th>Pending action <span className="th-hint">ASM/GSM auto + you</span></th>
                   <th>Listed <span className="th-hint">auto</span></th>
                   <th>Note / citation</th><th>Verdict</th>
@@ -170,14 +173,6 @@ export function FundamentalPanel({ cycle, onCycleChange }: Props) {
                                value={a.pledging_pct ?? ""} disabled={advanced}
                                onChange={(e) => set(c.symbol, { pledging_pct: numOrNull(e.target.value) })} />
                         <Verdict c={c.pledging} />
-                      </td>
-                      <td className="num">
-                        <input className="cell w-num" type="number" step="any"
-                               disabled={advanced || c.is_financial}
-                               placeholder={c.auto_interest_coverage?.toString() ?? "—"}
-                               value={a.interest_coverage ?? ""}
-                               onChange={(e) => set(c.symbol, { interest_coverage: numOrNull(e.target.value) })} />
-                        <Verdict c={c.interest_cover} />
                       </td>
                       <td>
                         {c.surveillance

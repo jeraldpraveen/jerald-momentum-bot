@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -73,6 +73,12 @@ class BacktestRunRequest(BaseModel):
     # shortlisted name passes, to measure what the veto adds. Research only:
     # the live ritual always applies it.
     apply_technical_veto: bool = bt_config.APPLY_TECHNICAL_VETO
+
+    # What a RED week does. Defaults to the LIVE rule (Spec v2.6: X3, raise
+    # stops to RED_TIGHTEN_PCT below the Friday close, sell nothing for the
+    # regime, buy nothing); "exit_all" re-runs the pre-v2.6 sell-everything rule.
+    red_action: Literal["tighten", "exit_all"] = app_config.RED_ACTION  # type: ignore[assignment]
+    red_tighten_pct: float = Field(default=app_config.RED_TIGHTEN_PCT, gt=0, lt=100)
 
     fetch_prices: bool = True     # pull anything missing from yfinance first
 

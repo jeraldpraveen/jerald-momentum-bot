@@ -1,0 +1,84 @@
+[
+ {
+  "id": "V1-x3-no-tech-veto",
+  "note": "Veto tests under X3 (declared 2026-12-09 before running). PASS RULE to REMOVE a veto: X3 without it must be >= 1 pt CAGR better in BOTH windows with no deeper worst fall; otherwise the veto is kept. Pledging and pending-action checks are kept regardless (not testable). Baselines: X3 training 14.93%/-45.15%, X3 full 21.63%/-45.15%. V1: technical veto OFF. Training window 2006-07-28..2019-12-31.",
+  "apply_technical_veto": false,
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "F-V1-x3-no-tech-veto-full",
+  "note": "V1 full period 2006-07-28..2026-11-13.",
+  "end": "2026-11-13",
+  "apply_technical_veto": false,
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "V2-x3-veto-50dma-only",
+  "note": "V2: technical veto keeps only the 50-DMA strike (RSI and 20-DMA extension strikes disabled, as B2). Training window.",
+  "technical_overrides": {
+   "max_rsi": 1000,
+   "max_extension_pct": 1000000
+  },
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "F-V2-x3-veto-50dma-only-full",
+  "note": "V2 full period.",
+  "end": "2026-11-13",
+  "technical_overrides": {
+   "max_rsi": 1000,
+   "max_extension_pct": 1000000
+  },
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "V3a-x3-base-ftrain",
+  "note": "V3 baseline: X3 on 2019-10-01..2022-12-31 (no fundamental filter).",
+  "start": "2019-10-01",
+  "end": "2022-12-31",
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "V3b-x3-coverage-ftrain",
+  "note": "V3: X3 + interest coverage >= 2 (live fundamental veto rule, point-in-time XBRL) on 2019-10-01..2022-12-31. Here the test is the reverse: KEEP coverage only if it is >= 1 pt better in both windows; otherwise drop it.",
+  "start": "2019-10-01",
+  "end": "2022-12-31",
+  "fundamental_filter": {
+   "min_coverage": 2
+  },
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "V3c-x3-base-fcheck",
+  "note": "V3 baseline: X3 on 2023-01-01..2026-11-13.",
+  "start": "2023-01-01",
+  "end": "2026-11-13",
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "V3d-x3-coverage-fcheck",
+  "note": "V3: X3 + interest coverage >= 2 on 2023-01-01..2026-11-13.",
+  "start": "2023-01-01",
+  "end": "2026-11-13",
+  "fundamental_filter": {
+   "min_coverage": 2
+  },
+  "test": "V-veto-x3",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ }
+]

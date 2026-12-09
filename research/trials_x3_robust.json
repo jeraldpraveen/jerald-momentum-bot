@@ -1,0 +1,6 @@
+[
+ {"id": "X3a-red-tighten-8", "test": "X3-robust", "note": "X3 with 8% (declared 2026-12-08). PASS RULE declared before running: X3 is robust only if 8, 12 and 15% ALL beat champion 12.46% CAGR on the training window with worst fall no deeper than -50%. Training window.", "red_action": "tighten", "red_tighten_pct": 8},
+ {"id": "X3b-red-tighten-12", "test": "X3-robust", "note": "X3 with 12%; same pass rule. Training window.", "red_action": "tighten", "red_tighten_pct": 12},
+ {"id": "X3c-red-tighten-15", "test": "X3-robust", "note": "X3 with 15%; same pass rule. Training window.", "red_action": "tighten", "red_tighten_pct": 15},
+ {"id": "F-X3-red-tighten-10-full", "test": "X3-robust", "note": "X3 10% on full 2006-07-28..2026-11-13, context only (holdout spent); compare F-T0 19.68% / -40.29%, F-B4 21.2% / -47.3%", "end": "2026-11-13", "red_action": "tighten", "red_tighten_pct": 10}
+]

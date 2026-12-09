@@ -1,0 +1,6 @@
+[
+ {"id": "B1-rank-window-25", "test": "B-bull-years", "note": "fill empty slots: buy window ranks 1-25 instead of 1-15 (cash drag in bull years: ~20% idle cash, 7-8 of 10 positions); declared before running", "veto_rank_window": 25},
+ {"id": "B2-veto-50dma-only", "test": "B-bull-years", "note": "keep the 50-DMA strike, drop the RSI>82 and >30%-above-20-DMA strikes (overbought leaders struck in euphoric markets); declared before running", "technical_overrides": {"max_rsi": 1000, "max_extension_pct": 1000000}},
+ {"id": "B3-supertrend-1-3", "test": "B-bull-years", "note": "slower regime filter: Supertrend (1, 3) instead of (1, 2.5) to cut bull-market whipsaws (2007/2010/2021: 15-29 RED weeks); declared before running", "filter_id": "st_1_3"},
+ {"id": "B4-half-exit-on-red", "test": "B-bull-years", "note": "on RED sell half of each holding (rest kept with its stop), top back up to a full position when GREEN returns; declared before running", "red_action": "half"}
+]

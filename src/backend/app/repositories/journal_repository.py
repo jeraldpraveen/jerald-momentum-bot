@@ -38,10 +38,12 @@ def _md_row(e: JournalEntry) -> str:
     buys = ", ".join(f"{b.symbol}({b.rank})" for b in e.buys)
     strikes = "; ".join(f"{s.symbol}: {', '.join(s.reasons)}" for s in e.strikeouts)
     stops = "Y" if e.stops_verified else ("N" if e.stops_verified is False else "—")
+    raised = "; ".join(f"{r.symbol} {r.old_stop}→{r.new_stop}" for r in e.stop_raises)
+    notes = f"X3 stops raised: {raised}. {e.notes}".strip() if raised else e.notes
     return (
         f"| {e.date} | {e.cycle_id} | **{e.regime}** | {_cell(holdings)} | {_cell(exits)} "
         f"| {_cell(buys)} | {_cell(strikes)} | {e.unfilled_slots} | {stops} "
-        f"| {_cell(e.notes)} |\n"
+        f"| {_cell(notes)} |\n"
     )
 
 

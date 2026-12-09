@@ -72,6 +72,18 @@ FILTER_OPTIONS: list[FilterOption] = [
 ]
 DEFAULT_FILTER_ID = "st_1_2_5"
 
+# What a RED week does to the holdings (Spec v2.6, 9 Dec 2026).
+#   "tighten"  — X3: sell nothing for the regime and buy nothing; raise each
+#                holding's GTT stop to RED_TIGHTEN_PCT below that Friday's close
+#                (never lowered). Scan, rank and the rank-50 audit still run.
+#   "exit_all" — the pre-v2.6 rule: mark every holding for Monday-open sale.
+# Backtests (README, Tests X0-X3, S1-S6, ST stress battery): 14.93% vs 12.46%
+# CAGR 2006-2019; 21.58% vs 18.66% after all tax 2006-2026; worst fall -45% vs -40%.
+RED_ACTION = "tighten"
+RED_ACTIONS = ("tighten", "exit_all")
+RED_TIGHTEN_PCT = 10.0
+STOP_TICK = 0.05             # NSE price tick: raised stops are rounded DOWN to it
+
 
 def get_index_option(index_id: str | None) -> IndexOption:
     target = index_id or DEFAULT_INDEX_ID
@@ -189,6 +201,11 @@ RANK_EXIT_THRESHOLD = 50         # holding ranked > 50 at Friday close -> exit M
 VETO_RANK_WINDOW = 15            # iterate ranks 1-15 ONLY; unfilled slots stay cash
 PLEDGING_MAX_PCT = 20.0          # promoter pledging > 20% -> strike
 MIN_INTEREST_COVERAGE = 2.0      # interest coverage < 2 (non-financials) -> strike
+# Check 2 RETIRED in Spec v2.6 (9 Dec 2026): point-in-time backtests on NSE
+# filings showed it cost 4-6 points a year in both tested periods by striking
+# indebted turnarounds that momentum already ranks correctly (research trials
+# F1, V3). False = never strikes, never flags, and nothing is fetched for it.
+INTEREST_COVERAGE_VETO = False
 TARGET_PORTFOLIO_MIN = 8         # target 8-12 names at ~10% each
 TARGET_PORTFOLIO_MAX = 12
 MAX_PER_SECTOR = 3

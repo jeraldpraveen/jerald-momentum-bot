@@ -1,6 +1,45 @@
-# Master Momentum Specification (v2.4)
+# Master Momentum Specification (v2.6)
 **Pure momentum stock trading system — architecture pipeline**
-Status: CONFIRMED FOR CODING | Governing policy: Rulebook v1.1 | Amended: November 2026
+Status: CONFIRMED FOR CODING | Governing policy: Rulebook v1.1 | Amended: December 2026
+
+## Amendment Log (v2.5 -> v2.6) — ordered by the owner, 9 December 2026
+1. VETO CHECK 2 RETIRED. "Interest coverage < 2 (non-financials)" no longer strikes
+   or flags. Evidence: point-in-time backtests on NSE XBRL quarterly results (data
+   from mid-2018; results used only after their announcement date) showed the rule
+   cost returns in both separate periods tested. On the live strategy it cost 5.8
+   points of CAGR in 2019-2022 (trial F1). Under the X3 RED rule it cost 5.3 points
+   in 2019-2022 and 3.9 points in 2023-2026 (trials V3a-V3d). It struck indebted
+   companies that were turning around, which momentum already ranks correctly. The
+   pass rule, declared before the tests ran, kept the check only if it added at least
+   1 point in both periods. Checks 1 (pledging) and 6 (pending action) are KEPT by
+   the owner's decision: they guard against rare disasters the backtest cannot see,
+   pending a survivorship-free test. The check numbering is unchanged; check 2 is
+   marked retired. Takes effect from the 2026-12-11 Friday; earlier verdicts stand
+   as recorded.
+2. RED WEEK = X3, NOT "SELL EVERYTHING". On a RED Friday nothing is sold because of
+   the regime and nothing is bought. Each holding's GTT stop is RAISED to 10% below
+   that Friday's close (rounded down to the tick; never lowered; a stop is not
+   moved without a close for that Friday). Scan, rank and the Part C audit still
+   run, so holdings ranked worse than 50 are sold Monday as usual; Part D is
+   skipped. Raised stops stay after GREEN returns; each further RED Friday may raise
+   them again. Evidence (README "What to do on RED", "Entry stop-loss level", stress
+   battery): 2006-2019 CAGR 14.93% vs 12.46%; 2006-2026 after all tax 21.58% vs
+   18.66%; robust at 8/10/12/15%; beat the old rule in 7 of 7 stress scenarios
+   (doubled costs, 31.2% tax, start 2008/2010/2014/2018, Midsmall 400 only). Cost:
+   worst fall -45% vs -40% (2008), and less of a V-shaped rebound (2020 +70% vs
+   +91%). The technical veto was re-tested under X3 and is KEPT in full (V1, V2).
+   The old rule stays selectable (config RED_ACTION = "exit_all") for rollback.
+   Takes effect from the 2026-12-11 Friday.
+
+## Amendment Log (v2.4 -> v2.5) — ordered by the owner, 7 December 2026
+1. VETO CHECK 6 DEFINED (new section 2.9.6). "Pending structural corporate/regulatory
+   action" was one undefined line, and two readers gave the same filings opposite
+   verdicts. It now has five written strike rules (open share-changing schemes,
+   control in motion, material demands, equity issuance in flight, threats to the
+   listing or the accounts), a test behind them (an unfinished event that can change
+   what a share is or gap the price past the stop), and a citation requirement. No
+   numeric threshold elsewhere changes. Takes effect from the 2026-12-11 Friday;
+   the 2026-11-27 and 2026-12-04 verdicts stand as recorded.
 
 ## Amendment Log (v2.3 -> v2.4) — corrections ordered by the owner, 15 November 2026
 Twenty-one defects found by the test suite were fixed. None changes a threshold;
@@ -78,9 +117,10 @@ governing document and lives outside this repository — mirror them there.
 ### Part A — Regime Gate
 - 2.1 Fetch weekly candles, NIFTY 500 (v2.3 — the index the backtests gated on). Another index may be run for comparison, but its decision is flagged UNTESTED and is not to be acted on.
 - 2.2 Weekly Supertrend: ATR period 1, multiplier 2.5.
-- 2.3 RED (close below line): regime=RED; mark all holdings for Monday-open liquidation; skip scan/rank/veto; write journal; terminate. Stops are NOT cancelled Friday — each stop is cancelled only when its Monday exit order is placed. The Monday proceeds are parked in a liquid or overnight fund (v2.3) until the first GREEN Friday.
+- 2.3 RED (close below line), v2.6 X3: regime=RED; sell nothing for the regime and buy nothing. For every holding, new GTT stop = max(current stop, Friday close x 0.90), rounded down to the tick; never lowered; not moved without that Friday's close. Advancing the gate commits the new stops to the ledger; modify each GTT Friday evening or before Monday 09:15 (never cancel). Then run Part B scan and Part C audit as usual (rank > 50 still exits Monday); skip Part D; write the journal (it records the raised stops). Rank-exit proceeds are parked (v2.3).
+  (Pre-v2.6 rule, kept selectable for rollback as RED_ACTION = "exit_all": mark all holdings for Monday-open liquidation; skip scan/rank/veto; write journal; terminate; park all proceeds.)
 - 2.3 GREEN (close above line): regime=GREEN; proceed to Part B.
-- NOTE: RED->GREEN re-entry is implicit and intentional — empty ledger + Part D slot-filling rebuys ~10 names on the first GREEN Friday (Rulebook v1.1 S2). Do not add a special case.
+- NOTE: RED->GREEN re-entry is implicit — Part D fills whatever slots are free on the first GREEN Friday. Under X3 the holdings were kept, so only slots freed by stops or rank exits refill; kept holdings keep their raised stops. Do not add a special case.
 
 ### Part B — Scan & Rank (GREEN only)
 - 2.4 Pull constituents of both indices.
@@ -94,13 +134,22 @@ governing document and lives outside this repository — mirror them there.
 - 2.8 Open slots = target 8-12 names minus survivors.
 - 2.9 Veto filter (eliminate-only). ITERATE RANKS 1-15 ONLY; unfilled slots stay cash (parked in the liquid or overnight fund, v2.3). Checks:
   1. Promoter pledging > 20%?
-  2. Interest coverage < 2 (non-financials)?
+  2. ~~Interest coverage < 2 (non-financials)?~~ RETIRED in v2.6: never strikes.
   3. Price below 50-DMA?
   4. Price > 30% above 20-DMA?
   5. RSI(14) > 82?
   6. Pending structural corporate/regulatory action?
   7. Listed < 12 months?
   Any true -> drop, next rank. Missing data -> "unverified", passes with flag. Filter never ranks/picks/adds.
+- 2.9.6 Check 6 defined (v2.5, 2026-12-07). The test: is there an event, announced but not finished, that can change what one share represents or gap the price beyond the 20% stop / the weekly exit? Completed events are already in the price and the trend checks handle them. Read the last 90 days of NSE/BSE announcements plus anything still open from earlier.
+  - PENDING (strike) — cite the filing date and title in the Note column:
+    1. Scheme of arrangement still open that changes the listed company's share capital or what a share represents: merger with a non-wholly-owned entity, demerger, share swap, capital reduction, reverse merger, delisting. A wholly-owned subsidiary merging into the parent with no shares issued is NOT pending, but only once a filing (scheme, NCLT order, board outcome) confirms it; unconfirmed counts as pending.
+    2. Control in motion: open offer announced or running, change-of-control agreement, or a promoter OFS / block sale announced and not yet executed. Completed promoter selling (OFS done, minimum-public-shareholding sales, stake trims with no open offer) is NOT pending.
+    3. Tax, customs or other demands only when material: total demand (tax + interest + penalty) at least 5% of market cap, the company itself states a material impact, or it stops operations (licence suspension, plant sealing, business-critical seizure). Smaller demands under appeal are NOT pending.
+    4. Equity issuance in flight: rights issue before its record date, or a QIP / preferential / warrant issue approved but not allotted that is at least 10% dilution. A monitoring-agency report or Reg. 32 statement showing an actual deviation not approved by shareholders. Completed raises, nil-deviation statements and shareholder-approved changes to the use of proceeds are NOT pending.
+    5. Anything else that threatens the listing or the integrity of the accounts: SEBI/exchange order against the company or its promoters (debarment, forensic audit, interim order), insolvency petition admitted, debt default or a D rating, auditor resignation citing concerns, trading suspension, USFDA warning letter or import alert at a major plant. ASM/GSM is automatic. Procedural exchange fines are NOT pending.
+  - NONE — every item read and none of 1-5 applies.
+  - UNCHECKED — announcements not read, or a deciding document could not be opened. Passes with a flag, as with any missing data. Never mark NONE to save time.
 - 2.10 Caps: max 3 per sector (counted by NSE industry, v2.4), max 4 Microcap. Breach -> skip (within ranks 1-15). Pass -> NEW_BUY_ORDER. If the Microcap list cannot be loaded the step says the cap was not enforced.
 
 ### Part E — Finalize
@@ -112,7 +161,7 @@ governing document and lives outside this repository — mirror them there.
 - 3.2 Deploy cash into NEW_BUY_ORDER at ~10% weight. Grandfathered legacy positions untouched.
 - 3.3 Stops: stop = fill price x 0.80; place GTT same session.
 - 3.4 Clear queues; back to Phase 1.
-- 3.5 Park what is not deployed, the same day, in the liquid or overnight fund: all proceeds on a RED week; on a GREEN week any remainder that is a slot short of the next 10% buy. Never gold, never an undersized position.
+- 3.5 Park what is not deployed, the same day, in the liquid or overnight fund: all exit proceeds on a RED week; on a GREEN week any remainder that is a slot short of the next 10% buy. Never gold, never an undersized position.
 
 ## Build Sequence
 1. Phase 2 Parts A-C read-only first (fetch/compute/compare/print; no orders).

@@ -1,0 +1,4 @@
+[
+ {"id": "R1-reentry-at-entry-price", "test": "R-reentry", "note": "User's rule (declared 2026-12-08): after ANY exit (rank, 20% stop, RED) re-buy the day price returns to the entry fill of the last ranked buy (from below after a loss, from above after a gain); wait forever; GREEN weeks only; spare slots + usual caps (new picks first); re-entry held with 20% stop + RED exit only, no rank exit; anchor never moves. Training window 2006-07-28..2019-12-31; compare with T0 champion 12.46% / -40.29%", "reentry": {"max_wait_weeks": null}},
+ {"id": "F-R1-reentry-full", "test": "R-reentry", "note": "Same rule on full 2006-07-28..2026-11-13 (context only; holdout spent); compare with F-T0-champion 19.68% / -40.29%", "end": "2026-11-13", "reentry": {"max_wait_weeks": null}}
+]

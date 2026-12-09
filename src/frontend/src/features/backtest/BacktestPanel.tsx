@@ -30,6 +30,9 @@ const DEFAULTS: Omit<BacktestRunRequest, "universe_id"> = {
   cash_yield_pct: 6.5,
   apply_tax: true,
   benchmark_id: null,
+  // Spec v2.6: RED weeks run X3 by default, the same rule as the live ritual.
+  red_action: "tighten",
+  red_tighten_pct: 10,
   fetch_prices: true,
 };
 
@@ -250,6 +253,14 @@ export function BacktestPanel() {
           <select value={form.filter_id ?? options?.default_filter_id ?? ""}
                   onChange={(e) => set("filter_id", e.target.value)}>
             {options?.filters.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>RED weeks</span>
+          <select aria-label="RED weeks" value={form.red_action ?? "tighten"}
+                  onChange={(e) => set("red_action", e.target.value as "tighten" | "exit_all")}>
+            <option value="tighten">X3 — raise stops to 10% below Friday close (live rule)</option>
+            <option value="exit_all">Sell everything (pre-v2.6 rule)</option>
           </select>
         </label>
       </div>

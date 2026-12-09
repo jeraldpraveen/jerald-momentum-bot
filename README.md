@@ -119,6 +119,385 @@ be clipped.
 
 ---
 
+## Research findings (December 2026)
+
+**Verdict: the live strategy stays frozen as it is.** That means the frozen formula, the Supertrend (1, 2.5) regime filter on NIFTY 500, the technical veto ON, the rank-50 exit, the 20% stop, 10% positions and the sector and microcap caps. 23 indicator trials found nothing that beat it.
+
+**Method.** All runs use `midsmall400+microcap250`, are after tax with 30 bps costs and 25 bps slippage, earn 6.5% on idle cash, and are measured against the NIFTY MIDSMALLCAP 400 TRI.
+- Trials were chosen on the **training window, 2006-07-28 to 2019-12-31**. Each was written into `research/trials_*.json` before it ran.
+- **Every result is appended to `research/trial_log.jsonl`, failures included.** Never delete rows: the log shows how many ideas were tried before any one of them looked good.
+- **2020–2026 was the holdout.** It was run exactly once, on the final candidate.
+- To count, a trial had to beat the champion by more than about 2 points of CAGR, or match its return with a much smaller worst fall.
+- Run trials from `src/backend`: `py -3.14 -u ../../research/run_trials.py ../../research/<trials>.json`.
+- The research settings (`min_high_proximity`, `smoothness`, `ranking`, `sector_momentum`, `relative_strength`, `renko`, `cpr`, `fibonacci`, `apply_technical_veto`, `selection="random"`) are all off by default and never touch the live rules.
+
+**Where the edge comes from.** These checks are on the full period, 2006–2026.
+
+| Check | Result | Reading |
+|---|---|---|
+| Champion vs index | 18.8% vs 15.8% CAGR, worst fall −40.3% | Beats the index |
+| 100 random-pick runs (same regime filter, caps, veto, exit rate) | median 9.5%, best 13.5% | **The ranking is the edge.** It beat all 100. |
+| Regime filter off | 18.3% CAGR, worst fall **−58.9%** | **The regime filter is the crash protection**, not the return |
+| Technical veto on vs off | 18.8% vs 19.4%; on the training window the veto-on run was slightly ahead | A tie. Kept **ON**: no change on noise |
+| Stop sweep 5 / 10 / 15 / **20** / 25 / none | 12.9 / 16.8 / 17.3 / **18.8** / 18.5 / 19.5% | Tight stops hurt. The no-stop lead is noise plus survivorship bias, so **keep 20%** |
+
+**Indicator trials (training window).** The champion made 12.5% CAGR, 0.69 Sharpe and −40.3% worst fall. Random picks had a median of 4.5%.
+
+| Test | Idea | Best result | Verdict |
+|---|---|---|---|
+| 1 | 52-week high as a ranking, blended into the score, or as a filter | filter: 11.5%, −34% | Rejected: misses rebounds (2009: 41% vs 89%) |
+| 2 | Smoothness: frog-in-the-pan (ID) and trend fit (R² ≥ 0.5) | R²: 11.7%, **−27%** | Best idea found. ID rejected as fragile |
+| 3 | Residual momentum vs NIFTY 500 | 8.1%, −50% | Rejected: suits long-short large caps, not long-only small caps |
+| 4 | R² + 52-week high; R² ≥ 0.4 | 10.1% / 12.2% | Combination rejected. R² is robust across 0.4–0.7 |
+| — | **Holdout 2020–2026: champion vs R² ≥ 0.5** | **35.7% vs 34.4%** (index 21.2%); worst fall −18.0% vs −17.6% | **R² did not pass**: no smaller fall. Champion confirmed |
+| 5 | Sector momentum (top half or third); Mansfield relative strength | 8.6% / 7.6% / 10.0% | Rejected: drops strong stocks in turning sectors |
+| 6 | Renko exit (5% / 10% / 2×ATR bricks) vs the 20% stop; no-stop control | 11.2% / 13.3% / 13.0%; no stop 13.7% | No clear winner. Exits barely matter: rank exit and regime do the work |
+| 7 | CPR (Monday open above the weekly CPR); Fibonacci zones | CPR 9.6%, −48%; Fib pullback **3.2%** | Rejected. Waiting for a pullback works against momentum |
+
+**What 23 trials taught.**
+1. The ranking formula is the edge, and no alternative ranking beat it.
+2. The regime filter, not stock-level indicators, is what limits crashes.
+3. Most rejected filters failed the same way: they block stocks bouncing back from a low, and those stocks drive the biggest years (2009, 2020, 2023).
+4. R² was the only idea that helped. Over 2008–2009 together it still finished 5% behind, because its smaller crash loss was more than lost in the rebound. It was not adopted.
+
+**Caveats.** Survivorship bias flatters every number above, and the recent holdout figures most of all. The holdout is now **used up**: any future idea has to prove itself by paper or live forward-walking, not on 2020–2026.
+
+### Bull-year lag: diagnosis and Tests B1–B4
+
+**The weakness.** The champion beat the index in only 12 of 21 years. It lags most in roaring bull markets:
+
+| Year | Champion | Index |
+|---|--:|--:|
+| 2007 | +9% | +80% |
+| 2021 | +13% | +56% |
+
+It also lagged in 2009, 2010, 2014 and 2017.
+
+**The diagnosis.** The lag comes from **regime whipsaws**. In 2007, 2010 and 2021 the Supertrend turned RED for 15–29 weeks on ordinary bull-market dips. That sold everything, and the stocks were bought back higher later. It is **not cash drag**: in GREEN weeks the system holds about 9 of 10 positions and keeps only about 5% in cash. (An earlier reading of "~20% idle cash" wrongly averaged in the RED weeks.)
+
+**Trials** were declared in `research/trials_bull.json` and run on the training window 2006–2019. The champion there made 12.5% CAGR with a −40.3% worst fall.
+
+| Trial | Change | CAGR | Worst fall | Verdict |
+|---|---|--:|--:|---|
+| B1 | Buy window ranks 1–25 instead of 1–15 | 12.5% | −40.3% | No effect: identical trades, because the window never limited buying |
+| B2 | Technical veto keeps only the 50-DMA rule (no RSI or extension strikes) | 12.3% | −42.4% | Rejected |
+| B3 | Slower regime filter, Supertrend (1, 3) | 11.7% | **−52.7%** | Rejected: still whipsawed (2007 −13%) and crashed deeper |
+| **B4** | **On RED, sell half of each holding; top back up when GREEN returns** | **13.9%** | −47.3% | **Candidate** (see below) |
+
+**B4 checked on the other years.** These ran in `research/trials_b4_check.json`. 2020–2026 is not a clean holdout, because those years were already seen for the champion.
+
+| Period | Champion CAGR / worst fall | B4 CAGR / worst fall | Index |
+|---|---|---|--:|
+| 2006–2019 | 12.5% / −40.3% | **13.9%** / −47.3% | 12.5% |
+| 2020–2026 | 35.7% / −18.0% | **38.4%** / −19.1% | 21.2% |
+| Full 2006–2026 | 19.7% / −40.3% | **21.2%** / −47.3% | 15.5% |
+
+B4 compared with the champion, year by year (%):
+
+| Year | 2007 | 2008 | 2014 | 2017 | 2018 | 2020 | **2021** | 2022 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| Champion | 9 | **−36** | 38 | 39 | **−11** | **95** | 13 | **10** |
+| B4 | **23** | −44 | **56** | **75** | −18 | 80 | **52** | −2 |
+
+**What B4 means.**
+- It is the first of 29 trials to **improve return in both separate periods**: +1.5 points in 2006–2019 and +2.7 points in 2020–2026. Each gain is inside the noise band, but the same direction twice is real evidence.
+- It fixes the whipsaw years (2021: +52% instead of +13%).
+- It pays in **long bear markets**: 2008 fell −44% instead of −36%, and the worst fall goes from −40% to −47%. Survivorship bias means a live fall could be deeper still.
+- In a sharp, short crash (COVID 2020) the worst fall barely changed. B4 gives up some V-shaped rebound upside (2020: 80% vs 95%) and lags slightly in choppy flat years (2022, 2025).
+- Drawdowns are not symmetric: a −40% fall needs +67% to recover, but −47% needs +89%.
+
+**Decision status.** Adopting B4 is a **risk-preference choice**, not a free improvement: roughly +1.5–2.5 points a year in exchange for a deeper fall in rare long crashes. The champion stays live, unchanged.
+
+If B4 is adopted, the path is:
+1. Paper-track it beside live trading through at least one RED period.
+2. Then change the live Monday ritual: on RED, sell half of each holding; on the return to GREEN, top halved holdings back up to a full position. This needs code and tests in the live strategy.
+
+The backtest knob is `red_action="half"` in `run_backtest`, and the partial sell is `Portfolio.trim`.
+
+### Re-entry at the original entry price (Tests R1, R2)
+
+**The idea.** After an exit, wait for the price to return to the original entry price, buy again, and hold with the 20% stop only. The aim was to stop missing stocks that recover after being sold, as CPPlus did in December 2026.
+
+**Rules, declared before running** (`research/trials_reentry.json`, `trials_reentry2.json`):
+- The anchor is the entry fill of the stock's last **ranked** buy. It never moves.
+- After a loss the order waits for the price to climb back to the anchor. After a gain it waits for a dip back to it. It waits forever.
+- Re-entries happen in GREEN weeks only, into spare slots, under the usual sector and microcap caps. New ranked picks come first.
+- A re-entry has **no rank exit**: only the 20% stop and the RED exit apply.
+- R2 is the same as R1, but a re-entry is armed only when the exit lost money.
+
+| Trial | 2006–2019 CAGR / worst fall | 2006–2026 CAGR | Re-entries (2006–19) | Verdict |
+|---|---|--:|---|---|
+| Champion | **12.46%** / −40.3% | **19.68%** | — | — |
+| R1: re-enter after any exit | 11.70% / −40.7% | 18.59% | 30; 14 won; 28 ended by RED | Rejected |
+| R2: re-enter only after a loss | 11.79% / −39.5% | 18.42% | 25; 13 won; 23 ended by RED | Rejected |
+
+**Why it fails:**
+- Slots are usually full in GREEN weeks, so re-entries are rare: about 2 a year.
+- With no rank exit, a re-entry holds its slot until RED and blocks a higher-ranked new pick. The re-entries made money on their own, but the system as a whole made less. This explanation is inferred from the trade log, not measured directly.
+
+Missing a stock's rebound after selling it is a cost of the rank exit, and that cost is already inside the champion's numbers.
+
+The engine knob is `reentry={"max_wait_weeks": None, "only_after_loss": bool}`.
+
+### What to do on RED instead of selling everything (Tests X0–X3)
+
+**Why.** Ten of the 17 trades that doubled were ended by a RED exit, not by the stock itself, and B4 showed that keeping some exposure on RED helps. These tests try the other ways to react to RED. They were declared before running in `research/trials_red.json` and run on the training window 2006–2019.
+
+| Trial | Rule on RED | CAGR | Worst fall | Longest underwater | Sharpe | Verdict |
+|---|---|--:|--:|--:|--:|---|
+| Champion | Sell everything | 12.46% | **−40.3%** | 102 wk | 0.687 | Live |
+| X0 (control) | No RED exit at all: 20% stop and rank exit only | **15.57%** | −58.9% | 143 wk | 0.690 | Rejected: falls too deep |
+| X1 | Sell only holdings below entry price; no buys | 12.68% | −58.2% | 213 wk | 0.636 | Rejected |
+| X2 | Freeze: sell nothing for the regime, buy nothing | 13.51% | **−62.1%** | 253 wk | 0.651 | Rejected |
+| **X3** | **Raise each stop to 10% below that Friday's close** (only ever raised); sell nothing for the regime; buy nothing | **14.93%** | −45.2% | **102 wk** | **0.755** | **Lead candidate** |
+| B4 (earlier) | Sell half | 13.94% | −47.3% | 104 wk | 0.731 | Candidate |
+
+**What the control shows.** The RED exit costs about 3 points of CAGR (X0). It buys a much shallower worst fall (−40% against −59%) and a recovery time cut from 143 weeks to 102. The regime filter earns its place, but selling **everything** is too blunt.
+
+**X3 robustness.** The pass rule was declared before running (`research/trials_x3_robust.json`): 8%, 12% and 15% must **all** beat 12.46% CAGR with a worst fall no deeper than −50%. **It passed.**
+
+| Stop raised on RED to | 8% | **10%** | 12% | 15% |
+|---|--:|--:|--:|--:|
+| CAGR, 2006–2019 | 13.09% | **14.93%** | 13.91% | 15.03% |
+| Worst fall | −44.3% | −45.2% | −46.7% | −46.3% |
+| Sharpe | 0.692 | 0.755 | 0.701 | 0.746 |
+
+The gain is not smooth: at 8% it is within the noise. The useful range is about **10–15%**.
+
+**Full period 2006–2026.** This is context only, because 2020–2026 has already been seen. Yearly returns are computed from year-end Friday equity, so they can differ by a few points from the B4 table above.
+
+| | CAGR | Worst fall | Sharpe | 2008 | 2014 | 2020 | 2021 | 2022 | 2024 | 2025 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| Champion | 19.68% | **−40.3%** | 0.984 | **−36** | 38 | **91** | 13 | 9 | 26 | 2 |
+| **X3 at 10%** | **21.63%** | −45.2% | 0.998 | −42 | **71** | 70 | 51 | **13** | 18 | **9** |
+| B4 | 21.2% | −47.3% | **1.003** | −44 | 55 | 68 | **52** | −3 | **35** | −2 |
+
+**B4 given the same robustness check.** The pass rule, declared first in `research/trials_b4_robust.json`, is the same as X3's.
+
+| Share sold on RED | 25% | 50% (B4) | 75% |
+|---|--:|--:|--:|
+| CAGR, 2006–2019 | 14.05% | 13.94% | 14.05% |
+| Worst fall | **−50.6%** | −47.3% | −46.3% |
+| Sharpe | 0.697 | 0.731 | 0.750 |
+
+B4's return is very stable, about 14% at every setting. But selling less on RED steadily deepens the worst fall, and at 25% it breaks the −50% limit. **B4 narrowly fails the declared rule; X3 passed it at all four settings.**
+
+(The two 14.05% figures are a coincidence: the year-by-year paths and taxes differ.)
+
+**After all tax**, including the exit tax on positions still open at the end (2006–2026; tax is paid on every sale throughout):
+
+| | CAGR before exit tax | CAGR after exit tax |
+|---|--:|--:|
+| Champion | 19.68% | 18.66% |
+| **X3 at 10%** | 21.63% | **21.58%** |
+| B4 | 21.2% | 20.98% |
+| Index, buy and hold | — | 14.79% |
+
+The index figure is as computed in these runs.
+
+**What X3 means:**
+- **It fixes the bull-year lag:** 2021 +51% instead of +13%, 2014 +71% instead of +38%.
+- It costs about 5 points of worst fall (−45% against −40%) and some V-shaped rebound upside (2020: +70% against +91%).
+- **X3 and B4 are two forms of one finding: don't sell everything on RED.** They return about the same. X3 has a milder worst fall in both periods, a better Sharpe on 2006–2019, and it is easier to run live: raise the stop-loss (GTT) orders, with no selling and buying back.
+
+**Decision status (superseded 9 Dec 2026: X3 adopted, see "X3 — the live RED rule" below).** At the time of these tests, the champion stayed live and X3 at 10% was the **lead candidate**, not yet adopted:
+- the 2020–2026 holdout is already spent;
+- more than 35 trials have now been run, so one lucky result is expected.
+
+The adoption path:
+1. Paper-track X3 beside live trading through at least one RED period. Each RED Friday, record each holding's X3 stop: the higher of its current stop and 10% below that Friday's close.
+2. If it holds up, change the live RED ritual. That needs code and tests in the live strategy.
+
+The engine knobs are `red_action="tighten"` with `red_tighten_pct`, plus `"freeze"` and `"losers"`. X0 uses `filter_id="always_green"`.
+
+### Entry stop-loss level (Tests S1–S6, December 2026)
+
+**Question.** Every buy gets a stop-loss 20% below its fill. Would a different level do better? The trials were declared before running in `research/trials_stop.json` and `trials_stop2.json`, on the training window 2006–2019. Each level was tested on X3 and, for the tighter levels, also on the champion.
+
+**On X3:**
+
+| Entry stop | CAGR | Worst fall | Sharpe | Trades | Win rate |
+|---|--:|--:|--:|--:|--:|
+| 5% | 10.40% | −52.1% | 0.58 | 616 | 23% |
+| 10% | 12.46% | −50.3% | 0.65 | 394 | 36% |
+| 15% | 14.03% | **−40.9%** | 0.72 | 330 | 44% |
+| **20% (current)** | 14.93% | −45.2% | 0.76 | 306 | 48% |
+| 25% | **15.60%** | −47.1% | **0.77** | 299 | 49% |
+| 30% | 14.72% | −48.2% | 0.73 | 295 | 48% |
+| No entry stop | 15.22% | −47.8% | 0.76 | 292 | 49% |
+
+**On the champion:**
+
+| Entry stop | 5% | 10% | 15% | **20%** | No stop (T6Z) |
+|---|--:|--:|--:|--:|--:|
+| CAGR | 5.99% | 9.13% | 10.61% | **12.46%** | 13.66% |
+| Worst fall | −51.9% | −52.3% | −40.8% | **−40.3%** | −41.7% |
+
+**What it shows:**
+- **Tighter stops are worse at every step, on both versions of the system.** Momentum stocks swing 10–15% inside healthy uptrends. A 5% stop is hit by ordinary noise: 616 trades with a 23% win rate. The stock then recovers without you. Tight stops did not even reduce the worst fall: the 5% and 10% stops fell 50–52%.
+- **From 20% upward the results form a flat plateau** (14.7–15.6%). The differences are noise: 25% beats 30%, and no stop also beats 30%, so there is no real trend. Wider stops give slightly deeper falls (−47% to −48%).
+- Once a stock is held, the rank-50 exit does the selling; the stop only has to catch disasters.
+
+**Verdict.** Keep the **20% entry stop**. It sits on the plateau without the deeper falls of wider stops. It also protects against what a backtest under-represents: fraud, sudden bad news, or a stock collapsing in a GREEN week. 15% is the only real alternative for someone who values a shallower worst fall over about 1 point a year. It was picked after seeing the results, so it is weaker evidence.
+
+### X3 — the live RED rule (adopted 9 December 2026, Spec v2.6)
+
+1. **GREEN weeks: unchanged.**
+   - Buy ranks 1–15 that pass the veto and the caps, about 10% each.
+   - The **entry stop-loss is 20% below the fill price** (GTT placed the same session).
+   - Sell any holding ranked worse than 50.
+2. **RED weeks: the only change.**
+   - Sell nothing because of the regime, and buy nothing.
+   - **Raise every holding's stop to 10% below that Friday's close**, if that is higher than its current stop.
+   - The rank-50 exit still applies.
+3. **Stops are never lowered.** Raised stops stay after GREEN returns, and each further RED Friday can raise them again.
+
+On the backtest this is 14.93% CAGR in 2006–2019 against the champion's 12.46%, and 21.58% after all tax over 2006–2026 against 18.66%. The cost is a deeper worst fall: −45.2% against −40.3%, both in the 2008 crash. **Adopted** by the owner on 9 December 2026, effective from the 11 December 2026 ritual (Spec v2.6), after the stress battery and the veto re-tests below. Paper-tracking was skipped by the owner's decision, so the first live RED spell is the first real test.
+
+**Stress battery** (`research/trials_stress.json`, 2006–2026 unless stated). Each scenario ran X3 and the old rule with identical settings. The pass rule, declared first: X3 ahead in at least 6 of 7 scenarios, above the index in all 7, and a worst fall at most 10 points deeper. **It passed 7 of 7.**
+
+| Scenario | X3 CAGR | Old rule CAGR | Index | X3 worst fall | Old rule worst fall |
+|---|--:|--:|--:|--:|--:|
+| Costs and slippage doubled | **18.55%** | 16.55% | 15.5% | −45.6% | −41.5% |
+| Every gain taxed 31.2% (business income) | **18.97%** | 17.38% | 15.5% | −45.9% | −40.5% |
+| Start January 2008 | **20.81%** | 18.68% | 11.1% | −44.4% | −42.9% |
+| Start 2010 | **22.40%** | 20.03% | 14.9% | −32.6% | −31.1% |
+| Start 2014 | **24.47%** | 23.44% | 18.9% | −34.2% | −31.2% |
+| Start 2018 | **23.92%** | 23.07% | 13.3% | −28.8% | −29.1% |
+| Midsmallcap 400 only (no microcaps) | **18.09%** | 15.83% | 15.5% | −47.4% | −43.2% |
+
+**Vetoes re-tested under X3** (`research/trials_veto_x3.json`). A veto was to be removed only if X3 without it was at least 1 point better in both periods with no deeper fall.
+
+| Test | 2006–2019 | 2006–2026 | Verdict |
+|---|--:|--:|---|
+| X3 with the full technical veto | **14.93%** | **21.63%** | **Kept** |
+| V1: technical veto off | 13.09% | 21.29% | Worse |
+| V2: 50-day-average rule only | 14.03% | 21.54% | Worse |
+
+Interest coverage ≥ 2 under X3 (V3) cost 5.3 points in 2019–2022 (35.85% against 41.10%) and 3.9 points in 2023–2026 (29.14% against 33.06%). The check was **retired** in Spec v2.6. Pledging and pending-action checks are kept by the owner's decision: they guard against rare disasters this survivorship-biased backtest cannot see.
+
+**In the app** (`config.RED_ACTION = "tighten"`, `RED_TIGHTEN_PCT = 10`):
+- On a RED Friday the regime gate previews each holding's new stop. Acknowledging it writes the stops to the ledger: only raised, never lowered, and never moved on a missing or stale close.
+- The ritual then continues through scan and audit, skips the buy steps, and journals the raised stops.
+- The Monday plan lists the GTT modifications before any rank exits.
+- Setting `RED_ACTION = "exit_all"` restores the old sell-everything rule.
+
+### Fundamentals tests (F0–F7, December 2026)
+
+**Data.** NSE XBRL quarterly results for 645 of the 650 stocks, collected December 2026, give 16,750 clean quarters from mid-2018. They were built by `research/build_fundamentals.py` into `src/backend/app/data/backtest/fundamentals/quarters.csv`. The rules:
+- **Point in time:** a quarter is usable only on a decision day strictly after its announcement date. That is enforced in `app/backtest/fundamentals_pit.py` and tested.
+- The first-announced standalone filing is used. Missing announcement dates are treated as 90 days after quarter end.
+- Shares = paid-up capital ÷ face value, so splits and bonuses are handled.
+- **Balance-sheet items exist in the filings only from September 2022.**
+
+**Design, declared first** in `research/trials_fund.json`:
+- Choose window 2019-10 to 2022-12; check window 2023-01 to 2026-11. Both were already seen for the champion, so neither is a clean holdout.
+- The base is the live champion. Unknown values pass.
+- F8 rule: combine every filter that beats F0 by at least 1 point with a worst fall no more than 5 points deeper.
+
+| Test | Buy only if… | CAGR, 2019–22 | Worst fall | Verdict |
+|---|---|--:|--:|---|
+| F0 | Champion as it is | **32.44%** | −17.4% | Baseline |
+| F1 | Interest coverage ≥ 2 (the live veto's rule) | 26.61% | −13.6% | Rejected: −5.8 pts |
+| F2 | Profitable over the trailing 4 quarters | 22.45% | −15.7% | Rejected: −10.0 pts |
+| F3 | Latest-quarter profit up year on year | 31.14% | −23.6% | Rejected |
+| F4 | Latest-quarter sales up ≥ 10% year on year | 25.46% | −17.6% | Rejected: −7.0 pts |
+| F5 | ROE ≥ 15% | — | — | Not testable: no balance sheet before Sep 2022 |
+| F6 | Debt / equity ≤ 1 | — | — | Not testable: same reason |
+| F7 | P/E ≤ 60 | 32.66% | **−12.8%** | Closest, but short of the +1 point F8 bar |
+
+No filter qualified for F8. At the user's request, F7 was then checked once on 2023–2026 as a **risk reducer**. It was chosen after seeing the choose window, so this is weak evidence either way. The pass rule was declared first: CAGR at most 1 point lower, and a worst fall at least 2 points shallower.
+
+| 2023–2026 | CAGR | Worst fall | Longest underwater | Sharpe |
+|---|--:|--:|--:|--:|
+| F0 champion | 34.01% | **−18.9%** | 117 wk | 1.60 |
+| F7: P/E ≤ 60 | **36.25%** | −19.5% | **94 wk** | **1.69** |
+
+F7 **failed** the risk rule: its fall was 0.6 points deeper, though its return was 2.2 points higher. Across both windows it helps slightly, but on a different measure each time, and always inside the noise band.
+
+**Verdict: no fundamental filter is adopted.**
+- The quality filters (F1, F2 and F4) cost 6–10 points, almost all of it in 2020. The baseline made +84% that year against +60% for those three, because they blocked the loss-making and indebted turnarounds that led the post-COVID rally.
+- Price momentum sees a turnaround before the quarterly results do.
+
+**Gaps:**
+- Banks' profit tags are not parsed yet, so banks pass untested.
+- 15–25% of checks were unknown (stocks with fewer than 4 quarters of history), and those passed.
+- No shareholding data was collected, so pledging and ownership tests were not possible.
+
+The engine knob is `fundamental_filter={"min_coverage" | "min_ttm_pat" | "min_pat_yoy" | "min_rev_yoy" | "min_roe" | "max_de" | "max_pe": value}`.
+
+### Multibaggers: what the system catches, and where research goes next
+
+**The guiding idea: use fundamentals to find businesses that can grow 10×, and use momentum to decide when to own them and when to step aside.** This is how serious smallcap momentum traders work. The system already has the momentum half: the ranking, the regime filter and the exits. The fundamentals now being collected make the other half testable.
+
+**How the champion treats big winners** (full-period backtest, 575 trades, 2006–2026):
+
+| Fact | Number |
+|---|---|
+| Trades that doubled / tripled / reached 5× | 17 / 2 / 0 |
+| Best trades | TITAGARH 3.2×, DIXON 3.1×, BALRAMCHIN 2.9×, JAIBALAJI 2.9× |
+| Share of net profit from the top 2% of trades (11) | **78%** (the top 5% made 123%) |
+| How the 17 doublers ended | 10 by regime RED, 7 by rank exit, **0 by the 20% stop** |
+
+- From 2020 to Jul 2026, **241** universe stocks rose 10× or more from low to high. The system traded **160** of them, and the most it made from any single stock was **3.8×** (CUPID).
+- It catches **slices** of a multibagger, not the whole run, for four reasons:
+  - It buys only after months of proven strength.
+  - Regime RED sells everything, and the stock is bought back higher later.
+  - The formula divides by volatility, so the wildest movers drop in rank between legs.
+  - Positions stay at a fixed 10% and are never added to.
+- These counts are flattered by survivorship bias: many stocks are in today's index *because* they rose 10×.
+
+**What the research says multibaggers share** (Bessembinder; Motilal Oswal Wealth Creation Studies; Mayer, *100 Baggers*):
+- small starting size;
+- high ROE/ROCE and low debt;
+- profits growing 20%+ a year for years, reinvested at high returns;
+- a reasonable starting price;
+- owner-operators with clean governance.
+
+About 4% of stocks create all the market's net wealth. Behaviour matters as much as method: the big winners only pay if you hold them through deep dips.
+
+**Next research steps.** Each will be declared before it runs and logged like Tests 1–7. Because the holdout is spent, any winner must be forward-walked on paper before going live.
+
+| Step | Idea | Needs |
+|---|---|---|
+| 1 | **Let winners run:** positions up ≥ 100% get a wide trailing stop instead of the regime and rank exits (10 of 17 doublers were cut by regime RED) | Price data (ready) |
+| 2 | **Earnings-growth filter:** buy only momentum stocks with strong profit growth, the multibagger engine | Fundamentals store |
+| 3 | **Quality filter:** ROE, debt and margins, to skip junk rallies | Fundamentals store |
+| 4 | **Live fundamental veto tested:** interest coverage and pledging, which the backtest has never been able to check | Fundamentals store |
+| 5 | **Pyramiding:** add to winners that keep ranking at the top | Price data |
+
+### Fundamentals data store (collected December 2026)
+
+There is free, point-in-time quarterly-results data in NSE's filings. NSE serves it only to a real browser, so it is collected in the user's own Chrome, slowly, by [research/nse_collector.js](research/nse_collector.js).
+
+**Phase 1: filing lists.** For each stock, the collector reads NSE's legacy results feed (up to Dec 2024) and the Integrated Filing feed (Mar 2025 onwards). Each filing gives:
+- the quarter and the **exact announcement date and time**;
+- standalone or consolidated, and original or revised;
+- the link to its XBRL file.
+
+**Phase 2: result files.** For each quarter, the collector reads the first-announced standalone filing, or the consolidated one if no standalone exists. It saves, in batches:
+- the extracted numbers: sales, other income, finance costs, depreciation, PBT, net profit, EPS, and the half-yearly equity, borrowings and assets;
+- the **complete original XBRL text**, gzipped, so any future field can be rebuilt without going back to NSE.
+
+**Missing files.** A file NSE no longer has (HTTP 404) is recorded as missing and skipped. Any other refusal stops the run, which then resumes from the last saved batch.
+
+**Coverage.** The machine-readable files run from mid-2018 to the latest quarter. Earlier years exist only as HTML pages.
+- First pass: the **416 stocks the champion shortlisted (ranks 1–15) from 2018 to 2026**, listed in `research/shortlist_2018_2026.json` (built by `research/shortlist_symbols.py`).
+- Second pass: the remaining universe stocks.
+
+**Where the files live:** `src/backend/app/data/backtest/fundamentals/raw/`
+- `nse_index_*.json` are the filing lists.
+- `nse_<tag>_bNN*.json.gz` are the per-batch numbers plus full XBRL.
+
+**Using the data in backtests.**
+- A quarter becomes visible **only after its announcement date**, never at quarter-end.
+- **EPS is not split-adjusted**, so growth is measured on net profit.
+- Some quarters have only consolidated results, and the series flags the switch.
+
+> **Back up `fundamentals/raw/`** off this PC, for example to a USB drive or cloud storage. The raw XBRL bundles are too large for git, so that copy is the only spare.
+
+---
+
 ## Running it
 
 Windows PowerShell (`&&` is not supported; run these separately):

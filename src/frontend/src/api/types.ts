@@ -38,6 +38,19 @@ export interface RegimeGateOutput {
   actions: string[];
   active_holdings: string[];
   pending_exit: string[];
+  // Spec v2.6: what a RED week does — "tighten" (X3) or "exit_all" (old rule).
+  red_action?: "tighten" | "exit_all";
+  stop_raises?: StopRaise[];
+}
+
+// X3 RED week: one holding's stop, raised to 10% below the Friday close.
+export interface StopRaise {
+  symbol: string;
+  friday_close: number | null;
+  old_stop: number | null;
+  new_stop: number | null;
+  raised: boolean;
+  note: string;
 }
 
 export interface IndexOption {
@@ -372,6 +385,7 @@ export interface BuyOrder {
 export interface Phase3Output {
   as_of: string;
   regime: string;
+  stop_raises?: StopRaise[];
   capital_basis: number | null;
   capital_source: string;
   available_cash: number | null;
@@ -646,6 +660,9 @@ export interface BacktestRunRequest {
   cash_yield_pct?: number;
   benchmark_id?: string | null;
   apply_tax?: boolean;
+  // Spec v2.6: "tighten" = X3, the live RED rule; "exit_all" = sell everything.
+  red_action?: "tighten" | "exit_all";
+  red_tighten_pct?: number;
   fetch_prices?: boolean;
 }
 

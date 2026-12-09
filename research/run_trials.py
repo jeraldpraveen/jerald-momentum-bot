@@ -31,23 +31,35 @@ DEFAULTS = dict(
     slippage_bps=BASE["slippage_bps"], cash_yield_pct=BASE["cash_yield_pct"],
     benchmark_id=BASE["benchmark_id"], apply_tax=BASE["apply_tax"],
 )
-META = ("id", "test", "note")
+META = ("id", "test", "note", "tax_rules")
 
 
 def run(trial: dict) -> dict:
     from app.backtest import engine
+    from app.backtest import tax as tax_mod
+    real_ledger = tax_mod.TaxLedger
+    if trial.get("tax_rules"):
+        # Stress scenario: harsher tax for THIS run only (e.g. gains treated as
+        # business income at the slab rate); restored below, because a pool
+        # worker goes on to run other trials.
+        rules = tax_mod.TaxRules(**trial["tax_rules"])
+        tax_mod.TaxLedger = lambda: real_ledger(rules=rules)
     kw = {**DEFAULTS, **{k: v for k, v in trial.items() if k not in META}}
     kw["start"] = dt.date.fromisoformat(kw["start"])
     kw["end"] = dt.date.fromisoformat(kw["end"])
     t = time.time()
-    r = engine.run_backtest(**kw)
+    try:
+        r = engine.run_backtest(**kw)
+    finally:
+        tax_mod.TaxLedger = real_ledger
     m, ts = r["metrics"], r["trade_stats"]
     curve = {x["date"]: x["equity"] for x in r["equity_curve"]}
     year_end = {}
     for d, v in sorted(curve.items()):
         year_end[d[:4]] = v
     return {
-        **{k: trial.get(k) for k in META},
+        **{k: trial.get(k) for k in META if k != "tax_rules"},
+        **({"tax_rules": trial["tax_rules"]} if trial.get("tax_rules") else {}),
         "settings": {k: (v.isoformat() if isinstance(v, dt.date) else v) for k, v in kw.items()},
         "cagr": m["cagr_pct"], "sharpe": m["sharpe"], "sortino": m["sortino"],
         "max_dd": m["max_drawdown_pct"], "dd_weeks": m["max_drawdown_weeks"],
@@ -56,7 +68,26 @@ def run(trial: dict) -> dict:
         "tax": r["tax"].get("total_tax_paid"), "year_end_equity": year_end,
         "ran_at": dt.datetime.now().isoformat(timespec="seconds"),
         "secs": round(time.time() - t),
+        **({"reentry_stats": _reentry_stats(r["trades"])} if kw.get("reentry") is not None else {}),
+        **({"fundamental_checks": r["config"]["fundamental_checks"]}
+           if kw.get("fundamental_filter") is not None else {}),
     }
+
+
+def _reentry_stats(trades: list) -> dict:
+    """Round trips opened by a re-entry buy: count, wins and net P&L."""
+    mode, rows = {}, []
+    for t in trades:
+        if t["side"] == "buy":
+            mode[t["symbol"]] = t["reason"]
+        elif mode.get(t["symbol"]) == "reentry":
+            rows.append((t["pnl"] or 0.0, t["reason"]))
+    exits = {}
+    for _, why in rows:
+        exits[why] = exits.get(why, 0) + 1
+    return {"reentry_buys": sum(1 for t in trades if t["reason"] == "reentry"),
+            "closed": len(rows), "wins": sum(1 for p, _ in rows if p > 0),
+            "net_pnl": round(sum(p for p, _ in rows), 2), "exit_reasons": exits}
 
 
 if __name__ == "__main__":

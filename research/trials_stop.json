@@ -1,0 +1,8 @@
+[
+ {"id": "S1-x3-stop-5", "test": "S-entry-stop", "note": "Entry stop 5% below fill (stop_multiplier 0.95) on X3 (RED: raise stops to 10% below Friday close). Declared 2026-12-09 before running; compare X3 at 20% stop = X3-red-tighten-10 14.93% / -45.15%. Training window. (Earlier context: T6Z no stop at all on champion 13.66% / -41.7%.)", "stop_multiplier": 0.95, "red_action": "tighten", "red_tighten_pct": 10},
+ {"id": "S2-x3-stop-10", "test": "S-entry-stop", "note": "Entry stop 10% (0.90) on X3. Training window.", "stop_multiplier": 0.90, "red_action": "tighten", "red_tighten_pct": 10},
+ {"id": "S3-x3-stop-15", "test": "S-entry-stop", "note": "Entry stop 15% (0.85) on X3. Training window.", "stop_multiplier": 0.85, "red_action": "tighten", "red_tighten_pct": 10},
+ {"id": "S1c-champion-stop-5", "test": "S-entry-stop", "note": "Entry stop 5% on the live champion (sell all on RED); compare T0 12.46% / -40.29%. Training window.", "stop_multiplier": 0.95},
+ {"id": "S2c-champion-stop-10", "test": "S-entry-stop", "note": "Entry stop 10% on the champion. Training window.", "stop_multiplier": 0.90},
+ {"id": "S3c-champion-stop-15", "test": "S-entry-stop", "note": "Entry stop 15% on the champion. Training window.", "stop_multiplier": 0.85}
+]

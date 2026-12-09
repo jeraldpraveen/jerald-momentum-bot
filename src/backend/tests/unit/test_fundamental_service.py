@@ -100,14 +100,35 @@ def test_pledging_within_threshold_passes(at_step4, now_ist):
     assert alpha.pledging.verdict == "pass" and not alpha.struck
 
 
-def test_low_interest_coverage_strikes_non_financial(at_step4, now_ist):
+def test_interest_coverage_is_retired_and_never_strikes(at_step4, monkeypatch, now_ist):
+    """Spec v2.6: check 2 is retired. A dire value neither strikes nor flags,
+    and nothing is fetched for it."""
+    calls = []
+    monkeypatch.setattr(fundamental_service.fundamentals, "get_interest_coverage",
+                        lambda *a, **k: calls.append(a) or 0.1)
+    out = _run({"ALPHA": FundamentalAssessment(interest_coverage=0.5)},
+               now_ist=now_ist).steps.part_d_fundamental.output
+    alpha = {c.symbol: c for c in out.candidates}["ALPHA"]
+    assert alpha.interest_cover.verdict == "n/a"
+    assert "retired" in alpha.interest_cover.detail
+    assert not any("interest" in s for s in alpha.strikes + alpha.flags)
+    assert calls == []
+
+
+@pytest.fixture
+def coverage_veto_on(monkeypatch):
+    """The pre-v2.6 behaviour, kept switchable: the tests below pin it."""
+    monkeypatch.setattr(fundamental_service.config, "INTEREST_COVERAGE_VETO", True)
+
+
+def test_low_interest_coverage_strikes_non_financial(at_step4, coverage_veto_on, now_ist):
     out = _run({"ALPHA": FundamentalAssessment(interest_coverage=1.2)},
                now_ist=now_ist).steps.part_d_fundamental.output
     alpha = {c.symbol: c for c in out.candidates}["ALPHA"]
     assert alpha.interest_cover.verdict == "strike" and alpha.struck
 
 
-def test_interest_coverage_not_applicable_to_financials(at_step4, now_ist):
+def test_interest_coverage_not_applicable_to_financials(at_step4, coverage_veto_on, now_ist):
     """BETA is Banking — the IC check is non-financials only."""
     out = _run({"BETA": FundamentalAssessment(interest_coverage=0.1)},
                now_ist=now_ist).steps.part_d_fundamental.output
@@ -117,7 +138,7 @@ def test_interest_coverage_not_applicable_to_financials(at_step4, now_ist):
     assert not beta.struck
 
 
-def test_manual_overrides_auto_interest_coverage(at_step4, monkeypatch, now_ist):
+def test_manual_overrides_auto_interest_coverage(at_step4, coverage_veto_on, monkeypatch, now_ist):
     monkeypatch.setattr(fundamental_service.fundamentals, "get_interest_coverage",
                         lambda *a, **k: 50.0)                      # auto says healthy
     out = _run({"ALPHA": FundamentalAssessment(interest_coverage=1.0)},

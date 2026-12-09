@@ -121,6 +121,24 @@ def mark_all_for_liquidation(
     return df, df.loc[df["exit_reason"] == reason, "symbol"].tolist()
 
 
+def raise_stops(df: pd.DataFrame, new_stops: dict[str, float]) -> tuple[pd.DataFrame, list[str]]:
+    """X3 RED week: raise ACTIVE rows' stop_price to the given levels.
+
+    A stop is only ever RAISED: a level at or below the current stop leaves the
+    row untouched. Returns (updated ledger, symbols whose stop moved).
+    """
+    df = df.copy()
+    moved: list[str] = []
+    for sym, level in new_stops.items():
+        rows = (df["symbol"] == sym) & (df["status"] == "ACTIVE")
+        for i in df.index[rows]:
+            cur = _num(df.at[i, "stop_price"], float)
+            if cur is None or level > cur:
+                df.at[i, "stop_price"] = level
+                moved.append(sym)
+    return df, moved
+
+
 def _num(v, cast):
     """CSV blanks / NaN -> None; otherwise cast."""
     if v is None or (isinstance(v, float) and pd.isna(v)) or str(v).strip() == "":

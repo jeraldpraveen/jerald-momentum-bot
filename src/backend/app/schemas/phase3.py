@@ -25,6 +25,8 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from .regime_gate import StopRaise
+
 
 class ExitOrder(BaseModel):
     symbol: str
@@ -67,6 +69,8 @@ class Phase3RunRequest(BaseModel):
 class Phase3Output(BaseModel):
     as_of: str
     regime: str
+    # X3 RED week: GTT stops to raise before Monday's open (rank exits excluded).
+    stop_raises: list[StopRaise] = []
     capital_basis: Optional[float] = None
     capital_source: str = ""                  # "entered" | "estimated from ledger"
     stop_pct: float = 20.0

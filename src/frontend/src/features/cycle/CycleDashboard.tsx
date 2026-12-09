@@ -28,7 +28,7 @@ const STEPS: { id: StepKey; title: string; blurb: string }[] = [
   {
     id: "part_a_regime_gate",
     title: "Regime Gate",
-    blurb: "Weekly Supertrend on NIFTY MIDSMALLCAP 400 — GREEN proceeds, RED terminates.",
+    blurb: "Weekly Supertrend (1, 2.5) on NIFTY 500 — GREEN proceeds; RED (X3) raises stops, keeps rank exits, buys nothing.",
   },
   {
     id: "part_b_scanner",
@@ -43,7 +43,7 @@ const STEPS: { id: StepKey; title: string; blurb: string }[] = [
   {
     id: "part_d_fundamental",
     title: "Fundamental Analysis",
-    blurb: "Ranks 1–15 only. Eliminate if promoter pledging > 20%, interest coverage < 2 (non-financials), a pending structural action, or listed < 12 months.",
+    blurb: "Ranks 1–15 only. Eliminate if promoter pledging > 20%, a pending structural action, or listed < 12 months.",
   },
   {
     id: "part_d_technical",

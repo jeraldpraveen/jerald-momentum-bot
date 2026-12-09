@@ -1,0 +1,4 @@
+[
+ {"id": "R2-reentry-after-loss-only", "test": "R-reentry", "note": "User's change to R1 (declared 2026-12-08): re-entry armed ONLY when the exit sale lost money (net pnl < 0); otherwise identical to R1 (re-buy at entry fill of last ranked buy, wait forever, GREEN only, spare slots + caps, re-entry held with 20% stop + RED only). Training 2006-07-28..2019-12-31; compare T0 12.46% / -40.29%. Second variant of the same idea: multiple-testing count rises.", "reentry": {"max_wait_weeks": null, "only_after_loss": true}},
+ {"id": "F-R2-reentry-after-loss-full", "test": "R-reentry", "note": "R2 on full 2006-07-28..2026-11-13 (context only; holdout spent); compare F-T0 19.68% / -40.29%", "end": "2026-11-13", "reentry": {"max_wait_weeks": null, "only_after_loss": true}}
+]

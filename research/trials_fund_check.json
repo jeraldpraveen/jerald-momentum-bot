@@ -1,0 +1,4 @@
+[
+ {"id": "F0-champion-fcheck", "test": "F-fund-check", "note": "Baseline champion on the fundamentals CHECK window 2023-01-01..2026-11-13 (declared 2026-12-09, user option B).", "start": "2023-01-01", "end": "2026-11-13"},
+ {"id": "F7-pe-60-fcheck", "test": "F-fund-check", "note": "F7 P/E<=60 on the CHECK window, judged as a RISK reducer. Chosen AFTER seeing the choose window (it did not meet the declared F8 rule), so weak evidence either way. PASS RULE declared before running: CAGR no more than 1 pt below F0-champion-fcheck AND worst fall at least 2 pts shallower.", "start": "2023-01-01", "end": "2026-11-13", "fundamental_filter": {"max_pe": 60}}
+]

@@ -9,6 +9,17 @@ import pytest
 from app import config
 from app.integrations.market_data import WeeklyIndexData
 
+# The shipped RED rule (Spec v2.6: X3), captured before any test patches it.
+LIVE_RED_ACTION = config.RED_ACTION
+LIVE_RED_TIGHTEN_PCT = config.RED_TIGHTEN_PCT
+
+
+@pytest.fixture(autouse=True)
+def _pre_x3_red_rule(monkeypatch):
+    """Tests written before v2.6 pin the old "sell everything on RED" flow; X3
+    tests opt in by setting RED_ACTION = "tighten" (tests/unit/test_x3_red_week.py)."""
+    monkeypatch.setattr(config, "RED_ACTION", "exit_all")
+
 
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):

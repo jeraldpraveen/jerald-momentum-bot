@@ -244,6 +244,7 @@ def _execute(run_id: str, body: BacktestRunRequest, cancel: threading.Event) -> 
             benchmark_id=body.benchmark_id,
             apply_tax=body.apply_tax,
             apply_technical_veto=body.apply_technical_veto,
+            red_action=body.red_action, red_tighten_pct=body.red_tighten_pct,
             progress=progress,
         )
 

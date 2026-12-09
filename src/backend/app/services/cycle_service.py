@@ -135,7 +135,18 @@ def advance_part_a(now: dt.datetime | None = None) -> Cycle:
     part_a = _ready_to_advance(cycle, StepId.PART_A_REGIME_GATE,
                                "Run Part A and get a result before advancing.")
 
-    if part_a.output.regime == "RED":
+    if part_a.output.regime == "RED" and part_a.output.red_action == "tighten":
+        # X3 (Spec v2.6): commit the raised stops now (advance is the commit
+        # point) and carry on — scan and audit still run so rank exits apply;
+        # the buy steps are skipped after the audit.
+        raises = {r.symbol: r.new_stop for r in part_a.output.stop_raises
+                  if r.raised and r.new_stop is not None}
+        if raises:
+            holdings, _ = ledger.raise_stops(ledger.load_ledger(), raises)
+            ledger.save_ledger(holdings)
+        cycle.outcome = None
+        cycle.current_step = StepId.PART_B_SCANNER.value
+    elif part_a.output.regime == "RED":
         cycle.outcome = "red_terminated"
         # Commit the RED action now (advance is the commit point): mark all
         # ACTIVE holdings for Monday-open exit. GTT cancel stays manual.
@@ -191,6 +202,14 @@ def advance_part_c(now: dt.datetime | None = None) -> Cycle:
             df.loc[match, "exit_reason"] = ",".join(h.reasons) or "RANK_EXIT"
             df.loc[match, "marked_on"] = as_of.isoformat()
         ledger.save_ledger(df)
+
+    gate = cycle.steps.part_a_regime_gate.output
+    if gate is not None and gate.regime == "RED":
+        # X3 RED week: no buys — skip the veto and caps steps, go to the journal.
+        for sid in (StepId.PART_D_FUNDAMENTAL, StepId.PART_D_TECHNICAL, StepId.PART_D_RISK_CAPS):
+            getattr(cycle.steps, sid.value).status = StepStatus.SKIPPED
+        cycle.current_step = StepId.PART_E_JOURNAL.value
+        return touch_and_save(cycle, now)
 
     cycle.current_step = StepId.PART_D_FUNDAMENTAL.value
     return touch_and_save(cycle, now)

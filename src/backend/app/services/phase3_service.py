@@ -3,7 +3,9 @@
 Builds the by-hand checklist for the open. Produces instructions and indicative
 quantities only — no broker calls, no orders (manual until promotion, which the
 shadow ladder puts no earlier than `config.earliest_promotion_date()`). Works
-for a RED week too, where the plan is exits, then parking the proceeds.
+for a RED week too. Under X3 (Spec v2.6) the plan is: raise the GTT stops the
+gate committed, sell any rank exits, park their proceeds, buy nothing. Under the
+old rule ("exit_all") it is: sell everything, park the proceeds.
 
 Parking (v2.3): cash the plan does not deploy never sits idle. RED-week
 proceeds and any slot-short remainder go into a liquid or overnight fund; on a
@@ -180,15 +182,30 @@ def _build(cycle: Cycle, body: Phase3RunRequest) -> Phase3Output:
     # earlier Monday and has to be back in the trading account before buying.
     redeem_amount = round(max(0.0, est_deployment - est_proceeds), 2) if funded_buys else 0.0
 
+    # --- X3 RED week: GTT stops to raise ---------------------------------------
+    exit_syms = {e.symbol for e in exits}
+    stop_raises = [r for r in gate.stop_raises if r.raised and r.symbol not in exit_syms]
+    for r in gate.stop_raises:
+        if not r.raised and r.note and "unchanged" not in r.note and r.symbol not in exit_syms:
+            warnings.append(f"{r.symbol}: {r.note}.")
+
     # --- the checklist -----------------------------------------------------
     checklist: list[str] = []
+    if stop_raises:
+        checklist.append(
+            "TONIGHT or before 09:15 — MODIFY (do not cancel) these GTT stops; the "
+            "ledger already holds the new levels:")
+        for r in stop_raises:
+            old = f"Rs {r.old_stop:,.2f}" if r.old_stop is not None else "no stop"
+            checklist.append(f"   • {r.symbol}: {old} → Rs {r.new_stop:,.2f}")
     if redeem_amount > 100:
         checklist.append(
             f"BEFORE THE OPEN — have Rs {redeem_amount:,.0f} back from your {fund} and in "
             "the trading account (this week's exits cover the rest). Check your fund's "
             "payout time and redeem early enough.")
     if exits:
-        checklist.append("09:15 — LIQUIDATIONS FIRST (one ticker at a time):")
+        checklist.append("09:15 — LIQUIDATIONS FIRST (one ticker at a time):"
+                         if not stop_raises else "09:15 — RANK EXITS (one ticker at a time):")
         for e in exits:
             stop = f" (cancel its GTT at {e.existing_stop})" if e.existing_stop else " (cancel its GTT)"
             qty_txt = f"{e.qty} sh" if e.qty else "your full position"
@@ -243,7 +260,8 @@ def _build(cycle: Cycle, body: Phase3RunRequest) -> Phase3Output:
 
     actions = [
         f"{gate.regime} week — {len(exits)} exit(s), {len(funded_buys)} buy(s)"
-        + (f", {len(deferred_buys)} deferred" if deferred_buys else "") + ".",
+        + (f", {len(deferred_buys)} deferred" if deferred_buys else "")
+        + (f", {len(stop_raises)} stop(s) to raise" if stop_raises else "") + ".",
         "Execute by hand at the open; this tool places no orders "
         f"(manual until promotion, not before {config.earliest_promotion_date():%d %b %Y}).",
     ]
@@ -254,7 +272,7 @@ def _build(cycle: Cycle, body: Phase3RunRequest) -> Phase3Output:
         deployable=round(est_deployment, 2) or None, leftover_cash=leftover or None,
         funded_count=len(funded_buys), deferred_count=len(deferred_buys),
         stop_pct=round((1 - STOP_MULTIPLIER) * 100, 0),
-        exits=exits, buys=buys,
+        exits=exits, buys=buys, stop_raises=stop_raises,
         est_proceeds=round(est_proceeds, 2) or None,
         est_deployment=round(est_deployment, 2) or None,
         parking_instrument=fund,

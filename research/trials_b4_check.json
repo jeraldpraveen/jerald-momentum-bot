@@ -1,0 +1,4 @@
+[
+ {"id": "H2-B4-half-exit-2020-2026", "test": "B4-check", "note": "B4 half exit on RED on 2020-01-01..2026-11-13 (NOT a clean holdout: these years were seen for the champion); compare with H-T0-champion", "start": "2020-01-01", "end": "2026-11-13", "red_action": "half"},
+ {"id": "F-B4-half-exit-full", "test": "B4-check", "note": "B4 half exit on RED, full 2006-07-28..2026-11-13; compare with F-T0-champion", "end": "2026-11-13", "red_action": "half"}
+]

@@ -960,3 +960,176 @@ def test_cpr_filter_skips_buys_and_reports_them(market):
 def test_bad_cpr_or_fib_rule_is_a_clear_error(market, kw):
     with pytest.raises(engine.BacktestError):
         _run(**kw)
+
+
+# --- bull-year research knobs: loosened veto, half exit on RED ---------------
+
+def test_trim_sells_part_of_a_position_pro_rata():
+    pf = _pf(cost_bps=0, slippage_bps=0)
+    pf.buy("AAA", 100.0, budget=100_000, on=dt.date(2024, 1, 1), stop_multiplier=0.80)
+    t = pf.trim("AAA", 0.5, 120.0, dt.date(2024, 2, 1), reason="regime_red_half")
+    h = pf.holdings["AAA"]
+    assert t.qty == 500 and h.qty == 500
+    assert t.pnl == pytest.approx(500 * 20.0)              # half the basis, half the gain
+    assert h.basis() == pytest.approx(50_000.0)
+    assert h.stop_price == pytest.approx(80.0)              # the kept half keeps its stop
+    assert pf.cash == pytest.approx(900_000 + 60_000)
+
+
+def test_trim_of_everything_is_a_sell_and_bad_fractions_do_nothing():
+    pf = _pf(cost_bps=0, slippage_bps=0)
+    pf.buy("AAA", 100.0, budget=1_000, on=dt.date(2024, 1, 1), stop_multiplier=0.80)
+    assert pf.trim("AAA", 0, 100.0, dt.date(2024, 2, 1)) is None
+    assert pf.trim("NOPE", 0.5, 100.0, dt.date(2024, 2, 1)) is None
+    pf.trim("AAA", 1.0, 100.0, dt.date(2024, 2, 1))
+    assert "AAA" not in pf.holdings
+
+
+def test_technical_overrides_reach_the_veto(market, monkeypatch):
+    seen = {}
+    real = engine.strategy.evaluate_technical
+
+    def spy(shortlist, prices, **kw):
+        seen.update(kw)
+        return real(shortlist, prices, **kw)
+
+    monkeypatch.setattr(engine.strategy, "evaluate_technical", spy)
+    res = _run(filter_id="always_green", technical_overrides={"max_rsi": 1000})
+    assert seen == {"max_rsi": 1000}
+    assert any("technical veto loosened" in l.lower() for l in res["limitations"])
+
+
+def test_half_exit_on_red_trims_instead_of_selling_all(market):
+    full = _run()
+    half = _run(red_action="half")
+    assert half["config"]["red_action"] == "half"
+    assert any("partial exit on red" in l.lower() for l in half["limitations"])
+    assert any(t["reason"] == "regime_red" for t in full["trades"])     # the market has RED weeks
+    assert any(t["reason"] == "regime_red_half" for t in half["trades"])
+    assert not any(t["reason"] == "regime_red" for t in half["trades"])
+
+
+@pytest.mark.parametrize("kw", [{"red_action": "panic"},
+                                {"technical_overrides": {"max_pe": 5}}])
+def test_bad_bull_year_knobs_are_clear_errors(market, kw):
+    with pytest.raises(engine.BacktestError):
+        _run(**kw)
+
+
+# --- re-entry at the original entry price (research knob) --------------------
+
+def test_reentry_rebuys_at_the_anchor_and_skips_the_rank_exit(market):
+    res = _run(reentry={"max_wait_weeks": None})
+    assert res["config"]["reentry"] == {"max_wait_weeks": None}
+    assert any("re-entry at original price" in l.lower() for l in res["limitations"])
+    trades = res["trades"]
+    assert any(t["reason"] == "reentry" for t in trades)
+    slip = 1 + bt_config.SLIPPAGE_BPS / 10_000
+    anchor, mode = {}, {}
+    for t in trades:
+        s = t["symbol"]
+        if t["side"] == "buy" and t["reason"].startswith("rank_"):
+            anchor[s], mode[s] = t["price"], "ranked"
+        elif t["side"] == "buy" and t["reason"] == "reentry":
+            p = anchor[s]                     # always re-bought near the original fill
+            assert p / 1.25 <= t["price"] / slip <= p * 1.25
+            mode[s] = "reentry"
+        elif t["side"] == "sell":
+            if mode.get(s) == "reentry":       # a re-entry is never rank-exited
+                assert t["reason"] != "rank_exit"
+
+
+def test_reentry_off_by_default_changes_nothing(market):
+    a, b = _run(), _run(reentry=None)
+    assert a["metrics"] == b["metrics"]
+    assert not any(t["reason"] == "reentry" for t in a["trades"])
+
+
+def test_bad_reentry_window_is_a_clear_error(market):
+    with pytest.raises(engine.BacktestError):
+        _run(reentry={"max_wait_weeks": 0})
+
+
+def test_reentry_only_after_loss_never_follows_a_profitable_exit(market):
+    res = _run(reentry={"max_wait_weeks": None, "only_after_loss": True})
+    last_sell = {}
+    for t in res["trades"]:
+        if t["side"] == "sell":
+            last_sell[t["symbol"]] = t
+        elif t["reason"] == "reentry":
+            assert last_sell[t["symbol"]]["pnl"] < 0
+
+
+# --- RED-week alternatives (X1-X3) --------------------------------------------
+
+@pytest.mark.parametrize("action", ["freeze", "losers", "tighten"])
+def test_red_alternatives_never_buy_in_red_and_never_sell_all(market, action):
+    res = _run(red_action=action)
+    assert res["config"]["red_action"] == action
+    assert any("research rule" in l.lower() and "red" in l.lower() for l in res["limitations"])
+    red_mondays = {w["week_end"] for w in res["weeks"] if w["regime"] == "RED"}
+    assert red_mondays                                   # the market has RED weeks
+    for w in res["weeks"]:
+        if w["regime"] == "RED":
+            assert w["buys"] == []
+    reasons = {t["reason"] for t in res["trades"]}
+    if action in ("freeze", "tighten"):
+        assert "regime_red" not in reasons
+
+
+def test_red_losers_sells_only_names_below_entry(market):
+    res = _run(red_action="losers")
+    entry = {}
+    for t in res["trades"]:
+        if t["side"] == "buy":
+            entry[t["symbol"]] = t["price"]
+        elif t["reason"] == "regime_red":
+            # decided on Friday's close below entry; Monday's fill can differ a little
+            assert t["price"] < entry[t["symbol"]] * 1.15
+
+
+def test_red_tighten_raises_stops(market):
+    full = _run()
+    tight = _run(red_action="tighten")
+    assert tight["metrics"] != full["metrics"]
+
+
+def test_red_tighten_pct_is_used_and_validated(market):
+    a = _run(red_action="tighten", red_tighten_pct=5)
+    b = _run(red_action="tighten", red_tighten_pct=30)
+    assert a["config"]["red_tighten_pct"] == 5
+    assert a["metrics"] != b["metrics"]
+    with pytest.raises(engine.BacktestError):
+        _run(red_action="tighten", red_tighten_pct=0)
+
+
+def test_red_trim_pct_is_used_and_validated(market):
+    a = _run(red_action="half", red_trim_pct=25)
+    b = _run(red_action="half", red_trim_pct=75)
+    assert a["config"]["red_trim_pct"] == 25
+    assert a["metrics"] != b["metrics"]
+    with pytest.raises(engine.BacktestError):
+        _run(red_action="half", red_trim_pct=100)
+
+
+# --- fundamental filter (point-in-time quarterly results) ---------------------
+
+class _StrikeAll:
+    def __init__(self, *a, **k):
+        pass
+
+    def metrics(self, sym, as_of, price=None):
+        return {"roe": -1.0}
+
+
+def test_fundamental_filter_strikes_buys_and_is_reported(market, monkeypatch):
+    monkeypatch.setattr(engine.fpit, "FundamentalsPIT", _StrikeAll)
+    res = _run(filter_id="always_green", fundamental_filter={"min_roe": 0.15})
+    assert not any(t["side"] == "buy" for t in res["trades"])
+    assert res["config"]["fundamental_checks"]["struck"] > 0
+    assert any("fundamental filter" in l.lower() for l in res["limitations"])
+
+
+def test_bad_fundamental_filter_is_a_clear_error(market):
+    with pytest.raises(engine.BacktestError):
+        _run(fundamental_filter={"max_debt": 1})

@@ -1,0 +1,6 @@
+[
+ {"id": "X0-no-red-exit", "test": "X-red", "note": "Control (declared 2026-12-08): regime never RED (filter always_green) - no RED exit and no RED buy freeze; only 20% stop + rank-50 exit. Training 2006-07-28..2019-12-31; compare T0 12.46% / -40.29%, B4 13.94% / -47.3%", "filter_id": "always_green"},
+ {"id": "X1-red-sell-losers", "test": "X-red", "note": "On RED sell only holdings whose Friday close < entry price; winners kept with 20% stop + rank exit; no buys in RED. Training window; declared before running", "red_action": "losers"},
+ {"id": "X2-red-freeze", "test": "X-red", "note": "On RED sell nothing for the regime and buy nothing; holdings keep 20% stop + rank exit. Training window; declared before running", "red_action": "freeze"},
+ {"id": "X3-red-tighten-10", "test": "X-red", "note": "On RED raise each stop to 10% below that Friday close (ratchet, never lowered, stays raised after GREEN); nothing sold for regime, nothing bought; rank exit as usual. Training window; declared before running", "red_action": "tighten"}
+]

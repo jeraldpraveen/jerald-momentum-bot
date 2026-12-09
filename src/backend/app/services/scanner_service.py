@@ -81,7 +81,7 @@ def run(body: PartBRunRequest, now_ist: dt.datetime | None = None) -> Cycle:
     cycle_service.require_open(cycle)
     if cycle.current_step != StepId.PART_B_SCANNER.value:
         from .errors import StepNotReady
-        raise StepNotReady("Part B is available only after Part A advances on GREEN.")
+        raise StepNotReady("Part B is available only after Part A advances (GREEN, or RED under X3).")
 
     # Spec v2.3: the live score is frozen. A different formula is refused here,
     # before anything is computed, rather than quietly ranking the week on an

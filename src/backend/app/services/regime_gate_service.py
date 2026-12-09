@@ -2,28 +2,78 @@
 
 The index and filter are selectable per cycle (config.INDEX_OPTIONS /
 FILTER_OPTIONS). Fetch the chosen index's weekly candles, apply the chosen
-filter (Supertrend variants, or "none" = always GREEN), decide RED/GREEN. On
-RED, mark the ledger for Monday-open liquidation and record the manual "cancel
-your GTTs" instruction (no broker call). Writes the result into the current
-cycle's Part A envelope; never auto-advances the gate.
+filter (Supertrend variants, or "none" = always GREEN), decide RED/GREEN.
+
+What a RED week does depends on config.RED_ACTION (Spec v2.6):
+  "tighten" (X3) — propose each holding's raised stop (10% below the Friday
+      close, never lowered); advancing writes them to the ledger and the ritual
+      continues through scan and audit (rank exits apply), with no buys.
+  "exit_all" — advancing marks every holding for Monday-open sale.
+Writes the result into the current cycle's Part A envelope; never auto-advances
+the gate, and running never mutates the ledger.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import logging
+import math
 
 from .. import config
 from ..integrations.market_data import fetch_weekly_index_data
 from ..domain.strategy import GREEN, RED, decide_regime
+from ..integrations import stock_prices
 from ..repositories import cycles_repository as repo
 from ..repositories import ledger_repository as ledger
 from ..schemas.common import StepStatus
 from ..schemas.cycle import Cycle, RegimeDecision
-from ..schemas.regime_gate import RegimeGateOutput
+from ..schemas.regime_gate import RegimeGateOutput, StopRaise
 from . import cycle_service
 
 log = logging.getLogger(__name__)
+
+
+def tightened_stop(close: float) -> float:
+    """X3: the stop a RED Friday close implies, rounded DOWN to the price tick."""
+    raw = close * (1 - config.RED_TIGHTEN_PCT / 100)
+    return round(math.floor(raw / config.STOP_TICK + 1e-9) * config.STOP_TICK, 2)
+
+
+def plan_stop_raises(holdings, week_end: dt.date) -> list[StopRaise]:
+    """X3: each ACTIVE holding's stop for this RED week (a preview; nothing written).
+
+    A holding without a close for the judged Friday is NOT raised and says so —
+    a stop is never moved on a stale or missing price.
+    """
+    rows = holdings[holdings["status"] == "ACTIVE"].to_dict(orient="records")
+    if not rows:
+        return []
+    syms = [str(r["symbol"]) for r in rows]
+    prices = stock_prices.get_prices([f"{s}.NS" for s in syms], as_of=week_end)
+    out: list[StopRaise] = []
+    for r in rows:
+        sym = str(r["symbol"])
+        old = ledger._num(r.get("stop_price"), float)
+        df = prices.get(f"{sym}.NS")
+        if df is None or df.empty:
+            out.append(StopRaise(symbol=sym, old_stop=old,
+                                 note="no price data — stop NOT raised; set it by hand"))
+            continue
+        last_day = df.index[-1].date()
+        close = round(float(df["close"].iloc[-1]), 2)
+        if last_day != week_end:
+            out.append(StopRaise(symbol=sym, friday_close=close, old_stop=old,
+                                 note=f"latest close is {last_day.isoformat()}, not this Friday "
+                                      "— stop NOT raised; refresh prices and re-run"))
+            continue
+        candidate = tightened_stop(close)
+        if old is not None and old >= candidate:
+            out.append(StopRaise(symbol=sym, friday_close=close, old_stop=old, new_stop=old,
+                                 raised=False, note="current stop already higher — unchanged"))
+        else:
+            out.append(StopRaise(symbol=sym, friday_close=close, old_stop=old,
+                                 new_stop=candidate, raised=True))
+    return out
 
 def _compute_output(
     cycle_id: str, index: config.IndexOption, filt: config.FilterOption, now_ist: dt.datetime
@@ -79,7 +129,27 @@ def _compute_output(
             f"newer than this cycle's week ({cycle_week.isoformat()}). Start a cycle for the "
             "current week rather than deciding an old one on new data.")
 
-    if regime == RED:
+    stop_raises: list[StopRaise] = []
+    if regime == RED and config.RED_ACTION == "tighten":
+        stop_raises = plan_stop_raises(holdings, week_end)
+        raised = [r for r in stop_raises if r.raised]
+        actions.append(
+            f"X3 RED week (Spec v2.6): NO regime sells and NO buys. On advance, raise "
+            f"{len(raised)} GTT stop(s) to {config.RED_TIGHTEN_PCT:g}% below this Friday's "
+            "close (stops are never lowered):" if stop_raises else "No ACTIVE holdings to protect.")
+        for r in stop_raises:
+            if r.raised:
+                old = f"Rs {r.old_stop:,.2f}" if r.old_stop is not None else "no stop"
+                actions.append(f"   • {r.symbol}: {old} → Rs {r.new_stop:,.2f} "
+                               f"(close Rs {r.friday_close:,.2f})")
+            else:
+                actions.append(f"   • {r.symbol}: {r.note}")
+        actions.append(
+            "Modify each GTT at your broker tonight or before Monday 09:15 — do NOT cancel any.")
+        actions.append(
+            "Scan, rank and the portfolio audit still run: holdings ranked worse than 50 "
+            "are sold Monday as usual. The buy steps are skipped this week.")
+    elif regime == RED:
         actions.append(
             f"On advance: mark {len(active)} holdings PENDING_EXIT for Monday open: {', '.join(active)}"
             if active else "No ACTIVE holdings to mark"
@@ -98,9 +168,12 @@ def _compute_output(
         actions.append("Scan/rank/veto will be skipped — regime RED terminates the ritual")
     else:
         if reentry_required:
-            # v2.2: re-entry after RED is implicit — the empty ledger plus Part D
-            # slot-filling rebuys naturally. No special-case path.
+            # Re-entry after RED is implicit — Part D fills whatever slots are
+            # free. Under X3 the holdings were kept, so only exited slots refill.
             actions.append(
+                "First GREEN after RED — Part D fills the free slots normally. Holdings "
+                "kept through RED keep their raised stops (never lowered)."
+                if config.RED_ACTION == "tighten" else
                 "First GREEN after RED — the ledger is empty, so Part D slot-filling "
                 "will rebuild the portfolio normally (no special re-entry step)."
             )
@@ -126,6 +199,8 @@ def _compute_output(
         actions=actions,
         active_holdings=ledger.active_symbols(holdings),
         pending_exit=ledger.pending_exit_symbols(holdings),
+        red_action=config.RED_ACTION if regime == RED else "exit_all",
+        stop_raises=stop_raises,
     )
 
 

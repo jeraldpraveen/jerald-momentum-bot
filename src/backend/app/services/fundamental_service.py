@@ -3,8 +3,9 @@
 Candidates = scanner ranks 1..VETO_RANK_WINDOW that are NOT already held
 (Part D fills open slots with new names; survivors from Part C aren't re-vetoed).
 
-Checks: (1) pledging > 20%, (2) interest coverage < 2 for non-financials,
-(6) pending structural action, (7) listed < 12 months.
+Checks: (1) pledging > 20%, (6) pending structural action, (7) listed < 12
+months. Check (2), interest coverage < 2 for non-financials, was retired in
+Spec v2.6 (config.INTEREST_COVERAGE_VETO); its slot reports "retired".
 A strike requires CITED data; anything missing is "unverified" and passes with
 a flag. This filter never ranks, picks, or adds — it only eliminates.
 """
@@ -47,6 +48,8 @@ def _check_pledging(a: FundamentalAssessment) -> CheckResult:
 
 def _check_interest_cover(a: FundamentalAssessment, auto: float | None,
                           is_fin: bool) -> CheckResult:
+    if not config.INTEREST_COVERAGE_VETO:
+        return CheckResult(verdict=NA, detail="interest coverage check retired (Spec v2.6)")
     if is_fin:
         return CheckResult(verdict=NA, detail="financial sector — check not applicable")
     value = a.interest_coverage if a.interest_coverage is not None else auto
@@ -111,7 +114,7 @@ def _evaluate(cycle: Cycle, body: PartDFundamentalRunRequest) -> FundamentalOutp
         is_fin = fundamentals.is_financial(c.sector)
         auto_ic = (fundamentals.get_interest_coverage(f"{c.symbol}.NS",
                                                       refresh=body.refresh_auto)
-                   if not is_fin else None)
+                   if config.INTEREST_COVERAGE_VETO and not is_fin else None)
         surv = surv_map.get(c.symbol.upper(), "")
 
         checks = {

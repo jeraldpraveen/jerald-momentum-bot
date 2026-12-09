@@ -14,6 +14,8 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from .regime_gate import StopRaise
+
 
 class JournalHolding(BaseModel):
     symbol: str
@@ -60,6 +62,7 @@ class JournalEntry(BaseModel):
     final_portfolio_size: int = 0
     stops_verified: Optional[bool] = None
     notes: str = ""
+    stop_raises: list[StopRaise] = []    # X3 RED weeks: stops raised that Friday
 
 
 class JournalOutput(BaseModel):

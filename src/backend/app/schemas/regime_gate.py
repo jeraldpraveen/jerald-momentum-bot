@@ -37,6 +37,22 @@ class RegimeGateRunRequest(BaseModel):
     filter_id: Optional[str] = None     # defaults to config.DEFAULT_FILTER_ID
 
 
+class StopRaise(BaseModel):
+    """X3 (Spec v2.6): one holding's stop on a RED week.
+
+    new_stop = max(old stop, Friday close x (1 - RED_TIGHTEN_PCT)), rounded down
+    to the price tick. `raised` is False when the old stop is already higher
+    (stops are never lowered) or when there was no Friday close to work from.
+    """
+
+    symbol: str
+    friday_close: Optional[float] = None
+    old_stop: Optional[float] = None
+    new_stop: Optional[float] = None
+    raised: bool = False
+    note: str = ""
+
+
 class RegimeGateOutput(BaseModel):
     """Result of the weekly regime gate (steps 2.1–2.3)."""
 
@@ -65,3 +81,7 @@ class RegimeGateOutput(BaseModel):
     actions: list[str] = []
     active_holdings: list[str] = []
     pending_exit: list[str] = []
+    # What this RED week does (config.RED_ACTION at run time): "tighten" (X3) or
+    # "exit_all". Saved cycles from before v2.6 load as "exit_all".
+    red_action: str = "exit_all"
+    stop_raises: list[StopRaise] = []    # X3 RED weeks only; written on advance

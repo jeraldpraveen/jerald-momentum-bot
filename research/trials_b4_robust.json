@@ -1,0 +1,4 @@
+[
+ {"id": "B4a-red-sell-25pct", "test": "B4-robust", "note": "B4 selling 25% on RED (declared 2026-12-08). PASS RULE declared before running, same as X3: 25% and 75% must BOTH beat champion 12.46% CAGR on the training window with worst fall no deeper than -50%. Training window.", "red_action": "half", "red_trim_pct": 25},
+ {"id": "B4b-red-sell-75pct", "test": "B4-robust", "note": "B4 selling 75% on RED; same pass rule. Training window.", "red_action": "half", "red_trim_pct": 75}
+]

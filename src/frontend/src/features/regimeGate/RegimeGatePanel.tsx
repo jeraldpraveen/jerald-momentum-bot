@@ -128,7 +128,7 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
             <div><dt>Source</dt><dd className="src">{out.data_source}</dd></div>
           </dl>
           {out.reentry_required && (
-            <p className="reentry">RED → GREEN shift: mandatory re-entry Monday open.</p>
+            <p className="reentry">RED → GREEN shift: free slots are filled normally this week.</p>
           )}
           <ul className="actions">
             {out.actions.map((a, i) => <li key={i}>{a}</li>)}
@@ -145,7 +145,11 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
 
         {showResult && gateDecided && !alreadyAdvanced && out && (
           <button className="primary" onClick={() => act("advance")} disabled={busy !== null}>
-            {out.regime === "GREEN" ? "Acknowledge & proceed to Jerald Score" : "Acknowledge RED & mark exits"}
+            {out.regime === "GREEN"
+              ? "Acknowledge & proceed to Jerald Score"
+              : out.red_action === "tighten"
+                ? "Acknowledge RED & raise stops"
+                : "Acknowledge RED & mark exits"}
           </button>
         )}
 
@@ -154,7 +158,9 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
             <span className="advanced-note">
               {cycle.outcome === "red_terminated"
                 ? "RED — ritual terminated. Cancel your GTTs manually; sell marked names Monday open."
-                : "Advanced — see the next step below."}
+                : out?.regime === "RED" && out.red_action === "tighten"
+                  ? "X3 RED — raised stops are in the ledger; modify your GTTs. Continue with the scan below (rank exits still apply, no buys)."
+                  : "Advanced — see the next step below."}
             </span>
             <ReopenStepButton stepId="part_a_regime_gate" onCycleChange={onCycleChange} />
           </>

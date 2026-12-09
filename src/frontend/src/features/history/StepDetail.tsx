@@ -11,7 +11,7 @@ export function StepDetail({ cycle, stepId }: { cycle: Cycle; stepId: keyof Cycl
   const env = cycle.steps[stepId];
 
   if (env.status === "skipped") {
-    return <p className="stub-note">Skipped — the RED regime terminated this week early.</p>;
+    return <p className="stub-note">Skipped — a RED week (no buys this week).</p>;
   }
   if (env.status === "failed") {
     return <p className="error-box">This step failed: {env.error}</p>;

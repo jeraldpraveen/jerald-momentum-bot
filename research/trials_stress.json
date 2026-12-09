@@ -1,0 +1,126 @@
+[
+ {
+  "id": "ST1-costs-x2-x3",
+  "test": "ST-stress",
+  "note": "X3 stress battery (declared 2026-12-09 before running). Each scenario runs X3 and the champion with identical settings. PASS RULE: X3 >= champion CAGR in at least 6 of 7 scenarios; X3 beats its benchmark CAGR in all 7; X3 worst fall never more than 10 pts deeper than the champion's. Costs and slippage doubled (cost 60 bps, slippage 50 bps per side); x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "cost_bps": 60,
+  "slippage_bps": 50,
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST1-costs-x2-champ",
+  "test": "ST-stress",
+  "note": "Costs and slippage doubled (cost 60 bps, slippage 50 bps per side); champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "cost_bps": 60,
+  "slippage_bps": 50
+ },
+ {
+  "id": "ST2-tax-31-x3",
+  "test": "ST-stress",
+  "note": "Every gain taxed as business income: 30% slab + 4% cess = 31.2% short and long term, no LTCG exemption; x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "tax_rules": {
+   "stcg_pct": 31.2,
+   "ltcg_pct": 31.2,
+   "ltcg_exemption": 0.0,
+   "cash_income_pct": 31.2
+  },
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST2-tax-31-champ",
+  "test": "ST-stress",
+  "note": "Every gain taxed as business income: 30% slab + 4% cess = 31.2% short and long term, no LTCG exemption; champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "tax_rules": {
+   "stcg_pct": 31.2,
+   "ltcg_pct": 31.2,
+   "ltcg_exemption": 0.0,
+   "cash_income_pct": 31.2
+  }
+ },
+ {
+  "id": "ST3-start-2008-x3",
+  "test": "ST-stress",
+  "note": "Start 2008-01-01, at the top before the crash; x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2008-01-01",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST3-start-2008-champ",
+  "test": "ST-stress",
+  "note": "Start 2008-01-01, at the top before the crash; champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2008-01-01"
+ },
+ {
+  "id": "ST4-start-2010-x3",
+  "test": "ST-stress",
+  "note": "Start 2010-01-01; x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2010-01-01",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST4-start-2010-champ",
+  "test": "ST-stress",
+  "note": "Start 2010-01-01; champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2010-01-01"
+ },
+ {
+  "id": "ST5-start-2014-x3",
+  "test": "ST-stress",
+  "note": "Start 2014-01-01; x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2014-01-01",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST5-start-2014-champ",
+  "test": "ST-stress",
+  "note": "Start 2014-01-01; champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2014-01-01"
+ },
+ {
+  "id": "ST6-start-2018-x3",
+  "test": "ST-stress",
+  "note": "Start 2018-01-01, into the 2018-19 small-cap bear market; x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2018-01-01",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST6-start-2018-champ",
+  "test": "ST-stress",
+  "note": "Start 2018-01-01, into the 2018-19 small-cap bear market; champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "start": "2018-01-01"
+ },
+ {
+  "id": "ST7-midsmall400-only-x3",
+  "test": "ST-stress",
+  "note": "Universe NIFTY Midsmallcap 400 only (no microcaps); x3; end 2026-11-13.",
+  "end": "2026-11-13",
+  "universe_id": "midsmall400",
+  "red_action": "tighten",
+  "red_tighten_pct": 10
+ },
+ {
+  "id": "ST7-midsmall400-only-champ",
+  "test": "ST-stress",
+  "note": "Universe NIFTY Midsmallcap 400 only (no microcaps); champ; end 2026-11-13.",
+  "end": "2026-11-13",
+  "universe_id": "midsmall400"
+ }
+]

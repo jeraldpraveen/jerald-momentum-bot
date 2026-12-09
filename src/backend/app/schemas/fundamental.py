@@ -1,7 +1,8 @@
 """Part D / Step-4 — Fundamental veto schemas (Spec v2.2, eliminate-only).
 
-Covers 4 of the 7 checks: promoter pledging > 20%, interest coverage < 2
-(non-financials), pending structural action, listed < 12 months. Iterates
+Covers the fundamental checks: promoter pledging > 20%, pending structural
+action, listed < 12 months. Interest coverage < 2 (check 2) was retired in
+Spec v2.6; its fields remain so saved cycles still load, and it reports "n/a". Iterates
 scanner ranks 1-15 only, excluding names already held.
 
 Data-safeguard rule: a strike requires cited data. Anything missing is marked

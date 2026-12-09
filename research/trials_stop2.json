@@ -1,0 +1,5 @@
+[
+ {"id": "S4-x3-stop-25", "test": "S-entry-stop", "note": "Entry stop 25% (0.75) on X3. Declared 2026-12-09 after S1-S3 (tighter stops monotonically worse); compare X3 at 20% 14.93% / -45.15%. Training window.", "stop_multiplier": 0.75, "red_action": "tighten", "red_tighten_pct": 10},
+ {"id": "S5-x3-stop-30", "test": "S-entry-stop", "note": "Entry stop 30% (0.70) on X3. Training window.", "stop_multiplier": 0.70, "red_action": "tighten", "red_tighten_pct": 10},
+ {"id": "S6-x3-no-entry-stop", "test": "S-entry-stop", "note": "No entry stop (stop_multiplier 0) on X3: exits only by rank-50 and by the stops X3 raises on RED weeks (10% below RED Friday close). Training window.", "stop_multiplier": 0.0, "red_action": "tighten", "red_tighten_pct": 10}
+]

@@ -4,9 +4,10 @@ Compiles the weekly row from every earlier step: regime, holding ranks, exits,
 strike-outs with cited reasons, unfilled slots, plus the one manual field —
 stops verified (Y/N).
 
-Works for a RED week too, where Parts B-D were skipped: the entry then records
-the regime, the holdings marked for liquidation, and nothing else. A record of
-going to cash matters as much as a record of trading.
+Works for a RED week too. Under X3 (Spec v2.6) scan and audit ran, so the entry
+records holdings, rank exits and the stops raised that Friday; under the old
+"exit_all" rule Parts B-D were skipped and it records the holdings marked for
+liquidation. A record of a RED week matters as much as a record of trading.
 
 Running compiles a PREVIEW; advancing writes it to the durable journal.
 """
@@ -96,6 +97,7 @@ def _compile(cycle: Cycle, body: JournalRunRequest, now_ist: dt.datetime) -> Jou
         final_portfolio_size=caps.final_portfolio_size if caps else len(holdings) - len(exits),
         stops_verified=body.stops_verified,
         notes=body.notes,
+        stop_raises=[r for r in gate.stop_raises if r.raised],
     )
 
 

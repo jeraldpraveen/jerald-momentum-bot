@@ -264,3 +264,17 @@ def test_a_run_that_stopped_heartbeating_is_reaped(api):
     after = runs.load_run(rec["run_id"])
     assert after.status == RunStatus.INTERRUPTED
     assert "stopped responding" in after.error
+
+
+def test_a_run_defaults_to_the_live_x3_red_rule(api):
+    """Spec v2.6: the Backtest page simulates RED weeks the way the ritual runs
+    them (X3) unless the old sell-everything rule is chosen."""
+    rec = _await_run(_start(label="x3")["run_id"])
+    assert rec["status"] == "done", rec.get("error")
+    cfg = client.get(f"/api/backtest/runs/{rec['run_id']}/result").json()["config"]
+    assert cfg["red_action"] == "tighten" and cfg["red_tighten_pct"] == 10.0
+
+    old = _await_run(_start(label="old", red_action="exit_all")["run_id"])
+    assert old["status"] == "done", old.get("error")
+    cfg = client.get(f"/api/backtest/runs/{old['run_id']}/result").json()["config"]
+    assert cfg["red_action"] == "exit_all"
