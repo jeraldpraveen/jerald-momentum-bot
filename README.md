@@ -571,7 +571,7 @@ Tests and the type-generation step:
 ```powershell
 cd src/backend
 py -3.14 -m pytest -q                              # ~1,000 tests, ~9 minutes
-py -3.14 -m pytest -q --cov=app --cov-report=term-missing   # backend ≈ 99% (not enforced)
+py -3.14 -m pytest -q --cov=app --cov-report=term-missing   # backend 100% (19 Dec 2026; not enforced)
 py -3.14 -m pytest -q -rx                          # also lists any recorded caveats (none today)
 py -3.14 scripts/export_openapi.py                 # dump the OpenAPI schema
 
@@ -582,13 +582,13 @@ npm run test:coverage               # ENFORCED: the files listed in vite.config.
 npm run build
 ```
 
-Coverage is a measurement, not the goal. Backend coverage is about 99% and is not enforced:
-the uncovered lines are mostly optional research-backtest branches, and 100% should not be
-expected after adding more of them. The backend forward-review code (19 Dec 2026) and all frontend
-coverage-gated files are fully covered. Add tests where behaviour matters (input validation of research knobs,
-SIP top-up edge cases that move rupees, XIRR edge cases), never just to execute a line. The
-frontend gate in `vite.config.ts` is enforced, so run `npm run test:coverage` before committing
-changes to those files.
+Coverage is a measurement, not the goal. Backend coverage reached 100% on 19 Dec 2026 (1,053
+tests). It is not enforced in CI, so re-check it after changes. Every test asserts behaviour, and
+lines that could never run were deleted rather than tested. Closing the last gaps found a real bug
+(the Renko research exit never replayed its history; fixed). Add tests where behaviour matters,
+never just to execute a line. The frontend gate in `vite.config.ts` is enforced, but it covers
+only the files listed there (about 29% of frontend code overall), so run `npm run test:coverage`
+before committing changes to those files.
 
 Python 3.14, deps in [requirements.txt](requirements.txt).
 

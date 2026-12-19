@@ -211,3 +211,137 @@ def test_review_reads_the_journal_ledger_and_prices_itself(isolated, monkeypatch
     out = fr.review()
     assert [s.start for s in out.red_spells] == ["2026-10-02"]
     assert out.fills.backtest_slippage_pct == 0.25
+
+
+# --- veto tracking ---------------------------------------------------------------
+
+from app.schemas.journal import JournalBuy, JournalStrikeout  # noqa: E402
+
+
+def _week(date, buys, strikes):
+    return JournalEntry(cycle_id=date, date=date, logged_at=f"{date} 18:30", regime="GREEN",
+                        buys=[JournalBuy(symbol=b, rank=9) for b in buys],
+                        strikeouts=[JournalStrikeout(symbol=s, rank=r, step=st, reasons=rs)
+                                    for s, r, st, rs in strikes])
+
+
+def _daily(start, n, f):
+    """n business days from `start`; f(i) -> (open, low, close)."""
+    idx = pd.bdate_range(start, periods=n)
+    o, lo, c = zip(*(f(i) for i in range(n)))
+    return pd.DataFrame({"open": o, "high": np.maximum(o, c), "low": lo, "close": c,
+                         "volume": 1e6}, index=idx)
+
+
+VETO_PRICES = {
+    # Struck name: flat 100, then +30% by week 4 and holds it (the veto cost money).
+    "WIN.NS": _daily("2026-10-05", 80, lambda i: (100.0, 99.0, 100.0 + min(i, 20) * 1.5)),
+    # Struck name that crashes 25% in week 2: the stop caps it at -20% (the veto helped).
+    "CRASH.NS": _daily("2026-10-05", 80, lambda i: (100.0, 75.0 if i == 7 else 99.0,
+                                                    75.0 if i >= 7 else 100.0)),
+    # The week's actual buy: +10% and holds.
+    "BUY.NS": _daily("2026-10-05", 80, lambda i: (100.0, 99.0, 100.0 + min(i, 10))),
+}
+
+
+def test_rules_are_named_by_keyword_not_by_their_numbers():
+    assert fr._rules(["under NSE ASM (Stage I)", "price 90 below 50-DMA 95",
+                      "35.0% above 20-DMA > 30.0%", "RSI 85 > 82", "microcap_cap",
+                      "something new"]) == [
+        "NSE surveillance (ASM/GSM)", "below 50-DMA", "over-extended vs 20-DMA",
+        "RSI too high", "microcap cap", "something new"]
+
+
+def test_a_struck_name_is_bought_on_monday_and_stop_adjusted():
+    df = VETO_PRICES["CRASH.NS"]
+    assert fr._stop_adjusted(df, dt.date(2026, 10, 2), 4) == -20.0
+    win = fr._stop_adjusted(VETO_PRICES["WIN.NS"], dt.date(2026, 10, 2), 4)
+    assert win == pytest.approx(28.5, abs=0.01)    # 30 Oct close 128.5 / Monday open 100
+    assert fr._stop_adjusted(df, dt.date(2026, 10, 2), 52) is None   # not yet matured
+    assert fr._stop_adjusted(None, dt.date(2026, 10, 2), 4) is None
+
+
+def test_repeated_weekly_strikes_count_once_and_are_compared_with_that_weeks_buys():
+    entries = [  # most recent first
+        _week("2026-10-09", ["X"], [("WIN", 2, "fundamental", ["under NSE ASM (Stage I)"])]),
+        _week("2026-10-02", ["BUY"], [("WIN", 1, "fundamental", ["under NSE ASM (Stage I)"]),
+                                      ("CRASH", 3, "technical", ["price 90 below 50-DMA 95"])]),
+    ]
+    v = fr.veto_review(entries, VETO_PRICES)
+    assert [(c.date, c.symbol) for c in v.cases] == [("2026-10-02", "WIN"), ("2026-10-02", "CRASH")]
+    win = v.cases[0]
+    assert win.rules == ["NSE surveillance (ASM/GSM)"]
+    assert win.ret_4w == pytest.approx(28.5, abs=0.01) and win.buys_ret_4w == pytest.approx(10.0, abs=0.01)
+    assert win.ret_13w == pytest.approx(30.0, abs=0.01)        # 80 bars cover 13 weeks
+
+    g = {x.key: x for x in v.groups}
+    assert g["step: fundamental"].helped_share == 0.0          # WIN beat the buy: veto cost
+    assert g["step: technical"].helped_share == 1.0            # CRASH lost to the buy: veto helped
+    assert g["rule: below 50-DMA"].mean_ret_4w == -20.0
+    assert not any(x.readable for x in v.groups)               # far below 30 matured cases
+    assert [x.key for x in v.groups][:2] == ["step: fundamental", "step: technical"]
+
+
+def test_a_name_struck_again_after_a_gap_is_a_new_case():
+    entries = [_week("2026-10-16", [], [("WIN", 1, "fundamental", ["pledging 30% > 20%"])]),
+               _week("2026-10-02", [], [("WIN", 1, "fundamental", ["pledging 30% > 20%"])])]
+    assert len(fr.veto_review(entries, VETO_PRICES).cases) == 2
+
+
+def test_no_strikes_means_an_empty_review():
+    assert fr.veto_review([_week("2026-10-02", ["BUY"], [])], VETO_PRICES).cases == []
+
+
+def test_a_struck_name_that_stops_trading_is_not_measured():
+    """A suspension: no bar between the Monday after the strike and the horizon."""
+    halted = _daily("2026-11-16", 20, lambda i: (100.0, 99.0, 100.0))       # resumes 6 weeks later
+    assert fr._stop_adjusted(halted, dt.date(2026, 10, 2), 4) is None
+
+
+def test_the_live_veto_review_fetches_its_own_prices(monkeypatch):
+    monkeypatch.setattr(fr.stock_prices, "get_prices", lambda tickers, **k: VETO_PRICES)
+    entries = [_week("2026-10-02", ["BUY"], [("WIN", 1, "fundamental", ["RSI 90 > 82"])])]
+    [c] = fr.veto_review(entries).cases
+    assert c.rules == ["RSI too high"] and c.ret_4w is not None
+
+
+
+def test_a_stock_that_stops_trading_mid_horizon_is_not_matured_on_its_stale_close():
+    """The reviewer's case: bars end 16 Oct, the 4-week horizon is 30 Oct, while
+    other stocks' data run on. It must be unmeasured and say why, not 0%."""
+    stale = _daily("2026-10-05", 10, lambda i: (100.0, 99.0, 100.0))         # ends Fri 16 Oct
+    assert fr._stop_adjusted(stale, dt.date(2026, 10, 2), 4) is None
+    prices = {**VETO_PRICES, "STALE.NS": stale}
+    entries = [_week("2026-10-02", ["BUY"], [("STALE", 1, "technical", ["RSI 90 > 82"])])]
+    [c] = fr.veto_review(entries, prices).cases
+    assert c.ret_4w is None and c.ret_13w is None
+    assert c.note.startswith("no price after 2026-10-16")
+    g = {x.key: x for x in fr.veto_review(entries, prices).groups}
+    assert g["step: technical"].matured_4w == 0 and g["step: technical"].helped_share is None
+
+
+def test_a_case_not_yet_due_carries_no_note():
+    young = _daily("2026-10-05", 10, lambda i: (100.0, 99.0, 100.0))
+    entries = [_week("2026-10-02", [], [("YOUNG", 1, "technical", ["RSI 90 > 82"])])]
+    [c] = fr.veto_review(entries, {"YOUNG.NS": young}).cases      # nothing reaches 30 Oct yet
+    assert c.ret_4w is None and c.note == ""
+
+
+def test_a_week_whose_selected_buys_cannot_all_be_measured_has_no_benchmark():
+    """No silent averaging over the survivors: one unmeasurable selected buy
+    leaves the week without a benchmark, and the case says so."""
+    stale = _daily("2026-10-05", 10, lambda i: (100.0, 99.0, 100.0))         # ends 16 Oct
+    prices = {**VETO_PRICES, "GONE.NS": stale}
+    entries = [_week("2026-10-02", ["BUY", "GONE"],
+                     [("WIN", 1, "fundamental", ["under NSE ASM (Stage I)"])])]
+    [c] = fr.veto_review(entries, prices).cases
+    assert c.ret_4w is not None and c.buys_ret_4w is None and c.buys_ret_13w is None
+    assert "benchmark incomplete at 4w: 1 of 2 selected buys not measurable" in c.note
+    g = {x.key: x for x in fr.veto_review(entries, prices).groups}
+    assert g["step: fundamental"].matured_4w == 0                 # not judged
+
+
+def test_a_week_with_no_selected_buys_says_there_is_nothing_to_compare():
+    entries = [_week("2026-10-02", [], [("WIN", 1, "fundamental", ["under NSE ASM (Stage I)"])])]
+    [c] = fr.veto_review(entries, VETO_PRICES).cases
+    assert c.buys_ret_4w is None and c.note == "no selected buys that week — nothing to compare with"

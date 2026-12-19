@@ -413,7 +413,21 @@ export interface FillRow {
   symbol: string; side: string; date: string | null; fill: number; reference: number | null;
   reference_kind: string; reason: string; slippage_pct: number | null; charges_pct: number | null;
 }
+export interface VetoGroup {
+  key: string; cases: number; matured_4w: number; matured_13w: number;
+  mean_ret_4w: number | null; mean_buys_ret_4w: number | null;
+  mean_ret_13w: number | null; mean_buys_ret_13w: number | null;
+  helped_share: number | null; readable: boolean;
+}
+export interface VetoReview {
+  cases: { date: string; symbol: string; rank: number; step: string; rules: string[];
+           note?: string }[];
+  groups: VetoGroup[];
+  min_cases: number;
+  basis: string;
+}
 export interface ForwardReview {
+  vetoes?: VetoReview;
   red_spells: SpellReview[];
   fills: {
     rows: FillRow[]; buys: number; sells: number;

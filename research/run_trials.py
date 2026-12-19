@@ -87,6 +87,7 @@ def run(trial: dict) -> dict:
         **({"rebound_triggers": r["config"]["rebound_triggers"],
             "rebound_weeks_veto_off": r["config"]["rebound_weeks_veto_off"]}
            if kw.get("rebound_mode") is not None else {}),
+        **({"capacity": r["config"]["capacity"]} if kw.get("capacity") is not None else {}),
         **({"contribution": r["config"]["contribution"],
             "nav_year_end": {x["date"][:4]: x["nav"] for x in r["equity_curve"]}}
            if kw.get("contribution") is not None else {}),

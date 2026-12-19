@@ -3,6 +3,7 @@ source, delisting exits and the unknown-sector bucket."""
 
 import datetime as dt
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -315,3 +316,234 @@ def test_xirr_of_a_simple_flow_is_exact():
     # 100 in, 110 back after exactly 365.25 days -> 10%
     flows = [(d0, -100.0), (d0 + dt.timedelta(days=365), 110.0)]
     assert metrics.xirr_pct(flows) == pytest.approx(10.0 * 365.25 / 365.25, abs=0.05)
+
+
+# --- capacity (CAP1, 19 Dec 2026) --------------------------------------------------
+
+def test_capacity_validates_its_settings(market):  # noqa: F811
+    with pytest.raises(engine.BacktestError):
+        _run(capacity={"participation_pct": 0})
+    with pytest.raises(engine.BacktestError):
+        _run(capacity={"participation_pct": 150})
+    with pytest.raises(engine.BacktestError):
+        _run(capacity={"participation_pct": 1, "median_window": 0})
+
+
+def test_ample_liquidity_leaves_the_run_unchanged(market):  # noqa: F811
+    """~Rs 50 Cr traded a day per name: 1% is far above a Rs 3 L position."""
+    base = _run(position_weight_pct=30.0, rank_exit_threshold=2)
+    capped = _run(position_weight_pct=30.0, rank_exit_threshold=2,
+                  capacity={"participation_pct": 1.0})
+    c = capped["config"]["capacity"]
+    assert _final(capped) == pytest.approx(_final(base), rel=1e-12)
+    assert (c["unfilled_buy_pct"], c["partial_buys"], c["skipped_buys"], c["capped_sells"]) == \
+        (0.0, 0, 0, 0)
+    assert 0 < c["max_order_pct_of_day_value"] < 1.0
+
+
+def test_thin_liquidity_fills_buys_only_partly(market):  # noqa: F811
+    """0.001% of ~Rs 50 Cr = ~Rs 5,000 a day against Rs 3 L positions."""
+    res = _run(position_weight_pct=30.0, capacity={"participation_pct": 0.001})
+    c = res["config"]["capacity"]
+    assert c["partial_buys"] > 0 and c["unfilled_buy_pct"] > 90
+    assert c["max_order_pct_of_day_value"] <= 0.001 + 1e-9
+    for tr in (x for x in res["trades"] if x["side"] == "buy"):   # each within its own day
+        bar = price_store.load(f"{tr['symbol']}.NS").loc[tr["date"]]
+        assert tr["value"] <= 0.001 / 100 * float(bar["close"] * bar["volume"]) + 1e-6
+
+
+def test_a_large_sale_is_spread_over_sessions_when_liquidity_dries_up(market):  # noqa: F811
+    """Volumes collapse 1,000x in May 2022: positions bought before can then sell
+    only ~Rs 5,000 a day, so exits take many sessions (and stay exposed)."""
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        df.loc[df.index >= "2022-05-02", "volume"] = 5_000.0
+        price_store.save(f"S{i}.NS", df)
+    res = _run(position_weight_pct=30.0, rank_exit_threshold=2,
+               capacity={"participation_pct": 1.0})
+    c = res["config"]["capacity"]
+    assert c["capped_sells"] > 0 and c["max_sell_sessions"] > 1
+    sells = {}
+    for t in res["trades"]:
+        if t["side"] == "sell" and t["date"] >= "2022-05-02":
+            sells.setdefault(t["symbol"], []).append(t["date"])
+    assert any(len(set(d)) > 1 for d in sells.values())        # one exit, several days
+    uncapped_sells = _run(position_weight_pct=30.0, rank_exit_threshold=2,
+                          capacity={"participation_pct": 1.0, "sells": False})
+    assert uncapped_sells["config"]["capacity"]["capped_sells"] == 0
+
+
+def test_a_position_still_being_sold_keeps_its_slot(market, monkeypatch):  # noqa: F811
+    """Reviewer's case: a part-sold exit must not free its slot for a replacement.
+    3 slots at 20% each (cash would allow 5): with volumes collapsed, exits drag on
+    for weeks, yet the portfolio never holds more than 3 names."""
+    from app import config as app_config
+    monkeypatch.setattr(app_config, "TARGET_PORTFOLIO_MAX", 3)
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        df.loc[df.index >= "2022-05-02", "volume"] = 5_000.0
+        price_store.save(f"S{i}.NS", df)
+    res = _run(position_weight_pct=20.0, rank_exit_threshold=2,
+               capacity={"participation_pct": 1.0})
+    c = res["config"]["capacity"]
+    assert c["capped_sells"] > 0
+    assert c["max_positions"] <= 3
+    assert max(r["positions"] for r in res["equity_curve"]) <= 3
+    assert c["buys_blocked_by_unfinished_exits"] > 0 or any(
+        w["blocked_buys"] for w in res["weeks"])
+
+
+def _collapse_volumes():
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        df.loc[df.index >= "2022-05-02", "volume"] = 5_000.0
+        price_store.save(f"S{i}.NS", df)
+
+
+def test_a_part_sold_exit_still_counts_against_the_sector_cap(market, monkeypatch):  # noqa: F811
+    """Reviewer's case: S0/S3, S1/S4 and S2/S5 share sectors; one name per sector.
+    A part-sold exit must block a same-sector replacement on the actual Monday book."""
+    from app import config as app_config
+    monkeypatch.setattr(app_config, "TARGET_PORTFOLIO_MAX", 3)
+    monkeypatch.setattr(app_config, "MAX_PER_SECTOR", 1)
+    _collapse_volumes()
+    res = _run(position_weight_pct=20.0, rank_exit_threshold=2,
+               capacity={"participation_pct": 1.0})
+    c = res["config"]["capacity"]
+    assert c["capped_sells"] > 0
+    assert c["max_sector_count"] <= 1
+    assert c["max_positions_after_buys"] <= 3
+
+
+def test_a_part_sold_exit_still_counts_against_the_microcap_cap(market, monkeypatch):  # noqa: F811
+    from app import config as app_config
+    monkeypatch.setattr(app_config, "TARGET_PORTFOLIO_MAX", 3)
+    monkeypatch.setattr(app_config, "MAX_MICROCAP", 1)
+    universe.save("testu", [universe.UniverseMember(f"S{i}", f"Sector{i}",
+                                                    "MICROCAP250" if i < 3 else "MIDSMALLCAP400")
+                            for i in range(6)])
+    _collapse_volumes()
+    res = _run(position_weight_pct=20.0, rank_exit_threshold=2,
+               capacity={"participation_pct": 1.0})
+    c = res["config"]["capacity"]
+    assert c["capped_sells"] > 0
+    assert c["max_microcap_count"] <= 1
+    assert c["max_positions_after_buys"] <= 3
+
+
+# --- coverage of research paths with real behaviour (19 Dec 2026) -------------------
+
+def test_research_vetoes_refuse_to_run_without_their_data_files(market, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(bt_config, "PLEDGE_DATA", tmp_path / "missing_pledges.csv")
+    with pytest.raises(engine.BacktestError, match="No pledge data file"):
+        _run(pledge_veto={"max_pct": 20})
+    monkeypatch.setattr(bt_config, "STRUCTURAL_EVENTS", tmp_path / "missing_events.csv")
+    with pytest.raises(engine.BacktestError, match="No structural-events file"):
+        _run(pending_action_veto={"window_days": 30})
+
+
+def test_a_buy_with_no_capacity_at_all_is_skipped_and_its_slot_stays_cash(market):  # noqa: F811
+    """1e-6 % of ~Rs 50 Cr is ~Rs 5: less than one share, so nothing is bought."""
+    res = _run(position_weight_pct=30.0, capacity={"participation_pct": 1e-6})
+    c = res["config"]["capacity"]
+    assert c["skipped_buys"] > 0 and c["partial_buys"] == 0
+    assert c["unfilled_buy_pct"] == pytest.approx(100.0)
+    assert not [t for t in res["trades"] if t["side"] == "buy"]
+    assert any(w["entry_filtered"] for w in res["weeks"])
+
+
+def _jump(sym, after, factor):
+    df = price_store.load(f"{sym}.NS")
+    df.loc[df.index >= after, ["open", "high", "low", "close"]] *= factor
+    price_store.save(f"{sym}.NS", df)
+
+
+def test_sip_reset_trims_a_holding_that_has_run_far_above_target(market):  # noqa: F811
+    """Each name in turn jumps 60% in a different month, so the one that jumped
+    outgrows the rest: on the next deposit, reset trims a holding worth more than
+    target / band back to target."""
+    for i, month in enumerate(["2022-02-08", "2022-03-08", "2022-04-08", "2022-05-10",
+                               "2022-06-08", "2022-07-08"]):
+        _jump(f"S{i}", month, 1.6)
+    res = _run(position_weight_pct=30.0,
+               contribution={"amount": 10_000, "topup": "reset", "band": 0.9})
+    c = res["config"]["contribution"]
+    assert c["reset_trims"] > 0
+    assert any(t["reason"] == "sip_trim" and t["side"] == "sell" for t in res["trades"])
+
+
+def test_sip_ranked_topups_only_add_to_names_inside_the_rank_limit(market):  # noqa: F811
+    """rank_max = 1: only the week's top-ranked holding may be topped up."""
+    res = _run(position_weight_pct=30.0,
+               contribution={"amount": 300_000, "topup": "ranked", "rank_max": 1})
+    every = _run(position_weight_pct=30.0,
+                 contribution={"amount": 300_000, "topup": "below"})
+    assert 0 < res["config"]["contribution"]["topup_buys"] < \
+        every["config"]["contribution"]["topup_buys"]
+
+
+def test_rebound_mode_switches_the_veto_off_after_a_deep_red_spell(market):  # noqa: F811
+    """The index falls ~30% in March 2022 (RED under Supertrend), then recovers.
+    Rebound mode must trigger once GREEN returns and switch the veto off for
+    its weeks; the trigger records the spell's fall."""
+    idx = price_store.load(market)
+    crash = (idx.index >= "2022-03-01") & (idx.index < "2022-04-15")
+    later = idx.index >= "2022-04-15"
+    for col in ("open", "high", "low", "close"):
+        idx.loc[crash, col] *= np.linspace(1.0, 0.7, crash.sum())
+        idx.loc[later, col] *= np.linspace(0.75, 1.1, later.sum())
+    price_store.save(market, idx)
+    res = _run(filter_id="st_1_2_5", apply_technical_veto=True, benchmark_id=None,
+               rebound_mode={"fall_pct": 10, "weeks": 4})
+    c = res["config"]
+    assert any(w["regime"] == "RED" for w in res["weeks"])
+    assert c["rebound_triggers"] and c["rebound_triggers"][0]["spell_fall_pct"] <= -10
+    assert 0 < c["rebound_weeks_veto_off"] <= 4
+
+
+def test_a_stock_delisted_while_being_sold_leaves_the_sell_queue(market):  # noqa: F811
+    """A stock's bars stop while its capped sale is still running: the delisting
+    rule closes it in full, and the queue lets go of it."""
+    _collapse_volumes()
+    kw = dict(position_weight_pct=30.0, rank_exit_threshold=2, delist_after_days=10,
+              capacity={"participation_pct": 1.0})
+    first = _run(**kw)
+    by_sym: dict[str, list[str]] = {}
+    for tr in first["trades"]:
+        if tr["side"] == "sell" and tr["date"] >= "2022-05-02":
+            by_sym.setdefault(tr["symbol"], []).append(tr["date"])
+    sym, dates = next((s, sorted(d)) for s, d in by_sym.items() if len(set(d)) >= 3)
+    df = price_store.load(f"{sym}.NS")                 # its bars end mid-sale
+    price_store.save(f"{sym}.NS", df[df.index <= dates[1]])
+    res = _run(**kw)
+    assert sym not in res["config"]["capacity"]["still_selling_at_end"]
+    assert any(t["symbol"] == sym and t["reason"] == "delisted" for t in res["trades"])
+
+
+def test_a_no_trade_day_is_skipped_during_a_multi_day_sale(market):  # noqa: F811
+    """No valid open on Wed 15 Jun 2022: a capped sale in progress sells nothing that
+    day and carries on the next."""
+    _collapse_volumes()
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        df.loc["2022-06-15", "open"] = np.nan
+        price_store.save(f"S{i}.NS", df)
+    res = _run(position_weight_pct=30.0, rank_exit_threshold=2,
+               capacity={"participation_pct": 1.0})
+    assert res["config"]["capacity"]["capped_sells"] > 0
+    assert not [t for t in res["trades"] if t["side"] == "sell" and t["date"] == "2022-06-15"]
+
+
+def test_sip_topups_skip_a_holding_with_no_bar_on_the_deposit_monday(market):  # noqa: F811
+    """Mon 7 Feb 2022 (after the first deposit, Fri 4 Feb) has no bar for any
+    stock, as if trading were halted: neither a reset trim nor a top-up happens
+    that day, and the run carries on."""
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        price_store.save(f"S{i}.NS", df.drop(pd.Timestamp("2022-02-07")))
+    for mode in ("reset", "below"):
+        res = _run(position_weight_pct=30.0,
+                   contribution={"amount": 300_000, "topup": mode})
+        assert not [t for t in res["trades"]
+                    if t["date"] == "2022-02-07" and t["reason"].startswith("sip_")]
+        assert res["config"]["contribution"]["deposits"] == 8

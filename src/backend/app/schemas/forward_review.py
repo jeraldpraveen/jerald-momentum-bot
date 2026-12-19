@@ -68,6 +68,53 @@ class FillSummary(BaseModel):
     min_for_calibration: int = 30
 
 
+class VetoCase(BaseModel):
+    """One veto episode: a name struck (first week of a run of weekly strikes)."""
+    date: str                                # the Friday it was struck
+    symbol: str
+    rank: int
+    step: str                                # fundamental | technical | risk_caps
+    rules: list[str] = []                    # normalised, e.g. "NSE surveillance (ASM/GSM)"
+    reasons: list[str] = []                  # as cited in the journal
+    ret_4w: Optional[float] = None           # stop-adjusted, % (None = not yet 4 weeks)
+    ret_13w: Optional[float] = None
+    # Same week's SELECTED buys (the journal's Friday list, before Monday's funding
+    # and fills), average, same rule. None unless EVERY selected buy is measurable.
+    buys_ret_4w: Optional[float] = None
+    buys_ret_13w: Optional[float] = None
+    note: str = ""                           # e.g. the struck stock stopped trading
+
+
+class VetoGroup(BaseModel):
+    key: str                                 # "step: fundamental" or "rule: below 50-DMA"
+    cases: int
+    matured_4w: int = 0
+    matured_13w: int = 0
+    mean_ret_4w: Optional[float] = None
+    mean_buys_ret_4w: Optional[float] = None
+    mean_ret_13w: Optional[float] = None
+    mean_buys_ret_13w: Optional[float] = None
+    # Share of matured cases where the struck name did WORSE than that week's
+    # selected buys, i.e. the veto helped (13 weeks; 4 weeks while 13 has none).
+    helped_share: Optional[float] = None
+    readable: bool = False                   # >= min_cases matured at 13 weeks
+
+
+class VetoReview(BaseModel):
+    cases: list[VetoCase] = []
+    groups: list[VetoGroup] = []
+    min_cases: int = 30
+    basis: str = ("Forward record only. Each struck name is 'bought' at the Monday open after "
+                  "its strike and compared with that week's SELECTED buys (the Friday list, "
+                  "not necessarily funded or filled) over 4 and 13 weeks, "
+                  "both stop-adjusted (a 20% fall counts as -20%). Charges, tax and later rank "
+                  "exits are left out. Weekly strikes of the same name count once. A stock is "
+                  "measured only on its own bars. A group means nothing until it has min_cases "
+                  "matured cases. The cost or gain of buying a struck name later is not "
+                  "measured.")
+
+
 class ForwardReview(BaseModel):
     red_spells: list[SpellReview] = []
     fills: FillSummary = FillSummary()
+    vetoes: VetoReview = VetoReview()

@@ -180,7 +180,28 @@ performance at that size (see Phase 5).
       open, stops against the stop price, compared with the backtest's 0.25% slippage
       (History → Forward review). First reading, 19 Dec 2026: 12 buys averaged 0.38% above the open;
       1 sell 1.70% worse than its reference.
-- [ ] Track each veto's forward record: what struck names did afterwards (missed gains, losses avoided).
+- [x] Veto tracking (19 Dec 2026), History → Forward review:
+  - Each struck name, counted once per run of weekly strikes, is "bought" at the Monday open after
+    its strike and compared with that week's SELECTED buys (the Friday list, not necessarily funded
+    or filled on Monday) at 4 and 13 weeks. Both sides are cut at
+    −20% (the stop).
+  - Results are grouped by step and by rule (surveillance, pending action, 50-DMA, 20-DMA
+    extension, RSI, caps, and the retired coverage and pledging checks).
+  - "Veto helped" = the share of matured cases where the struck name did worse than the selected buys.
+  - Each stock is measured only on its own bars. One that stops trading before the horizon is left
+    unmeasured, with a note, never scored on its stale close (fixed 19 Dec after review).
+  - A week's benchmark is complete or absent: if any selected buy can't be measured, that week has no
+    benchmark and the case isn't judged. The case lists how many buys were missing. Such notes appear
+    under "Not measured or incomplete" on the Forward review.
+  - A group isn't read until it has 30 cases matured at 13 weeks.
+  - First reading: 14 cases (13 fundamental, 1 microcap cap), none matured yet; the first 4-week
+    readings come around 25 Dec 2026.
+  - Not measured: the cost or gain of buying a struck name in a later week (e.g. ANANDRATHI,
+    THELEELA and PVRINOX were struck, then bought later).
+  - Left out: charges, tax and later rank exits. The vetoes stay frozen whatever early numbers
+    show (#13).
+- [ ] Optional later: compare against FILLED buys (ledger entries on the Monday after) rather than
+      the Friday selection; a "delayed purchase" metric for struck names bought in a later week.
 - [ ] Increase capital only after the live record includes at least one RED spell and live results
       roughly match the backtest.
 
@@ -249,7 +270,8 @@ issues remain open.
 - [ ] **12. The corporate-action veto is only partly backtested.** Point-in-time event store with
       announcement timestamps; classify events by the written rules; require citation and
       completion date; backtest only events visible before Friday. → Later
-- [ ] **13. The technical veto is unstable across periods.** Keep it frozen; don't remove or simplify
+- [ ] **13. The technical veto is unstable across periods.** Forward tracking built 19 Dec 2026
+      (→ Phase 6); still to come: a large forward sample. Keep it frozen; don't remove or simplify
       it on historical results alone; record each veto's forward hit rate, affected returns and
       missed rebounds; re-evaluate only after a large forward sample. → Phase 6
 - [ ] **14. The backtest tax model is simplified.** Baseline and stress tax models; the actual
@@ -275,11 +297,18 @@ issues remain open.
 
 ## Test coverage (recorded 19 Dec 2026)
 
-- Backend ≈ 99%, not enforced. The gaps are committed, optional research branches (rebound mode,
-  re-entry, Renko, pledge-file checks, SIP top-up skips, one XIRR edge). The newly added backend
-  forward-review code and all frontend coverage-gated files are fully covered; the new frontend
-  panels (ForwardReview, RegimeGatePanel) are tested but not in the enforced file list.
+- **Backend 100%** (19 Dec 2026): 1,053 tests, 0 of 6,058 lines uncovered; not enforced in CI.
+  Behaviour tests only. Four lines that could never run were deleted, not tested.
+- **Bug found while closing the gaps:** the Renko research exit replayed a holding's earlier closes
+  only in the zero-brick branch, so normal bricks restarted from the entry price every week (and a
+  zero brick would have crashed). Fixed, with a test that fails without the fix. **The three
+  logged Renko trials (T6A, T6B, T6C) were computed with the bug and are invalid.** Renko was
+  rejected and stays frozen, so nothing live is affected.
+- Frontend: only the files listed in `vite.config.ts` are gated at 100%; overall frontend
+  coverage is about 29% (15 screens untested). Next: cover them screen by screen and add each
+  to the gate.
 - Frontend: the files listed in `vite.config.ts` are gated at 100% (enforced by `npm run test:coverage`).
-- [ ] Add tests only where behaviour is meaningful: research-knob input validation (re-entry / Renko /
-      pledge), SIP top-up and skip edge cases that move rupees, XIRR edge cases. Never add a test
-      just to execute an uncovered line.
+- [x] Backend gaps closed with behaviour tests: research-knob validation and missing data files,
+      SIP top-up, trim and skip edge cases, XIRR edges, re-entry limits, rebound mode in a real RED
+      spell, capacity skips and sell-queue edges.
+- [ ] Frontend coverage, screen by screen (owner's plan: later).

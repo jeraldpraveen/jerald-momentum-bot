@@ -35,4 +35,38 @@ describe("ForwardReview", () => {
     expect(screen.getByText("−₹95 (-4.80%)")).toBeTruthy();
     expect(screen.getByText(/provisional, not decision-grade/)).toBeTruthy();
   });
+
+  it("shows the veto record, flagged as too few until it has enough matured cases", async () => {
+    api.getForwardReview.mockResolvedValue({
+      red_spells: [], fills: FILLS,
+      vetoes: {
+        cases: [{ date: "2026-11-27", symbol: "CUPID", rank: 2, step: "fundamental",
+                  rules: ["NSE surveillance (ASM/GSM)"] },
+                { date: "2026-11-27", symbol: "HALTCO", rank: 5, step: "fundamental",
+                  rules: ["NSE surveillance (ASM/GSM)"],
+                  note: "no price after 2026-12-04 — stopped trading or not covered; not measured" }],
+        groups: [{ key: "rule: NSE surveillance (ASM/GSM)", cases: 6, matured_4w: 2,
+                   matured_13w: 0, mean_ret_4w: 12.5, mean_buys_ret_4w: 3.1,
+                   mean_ret_13w: null, mean_buys_ret_13w: null, helped_share: 0.5,
+                   readable: false }],
+        min_cases: 30, basis: "",
+      },
+    });
+    render(<ForwardReview />);
+    expect(await screen.findByText("rule: NSE surveillance (ASM/GSM)")).toBeTruthy();
+    expect(screen.getByText("50% (too few)")).toBeTruthy();
+    expect(screen.getByText("12.50%")).toBeTruthy();
+    expect(screen.getByText(/2 veto case\(s\)/)).toBeTruthy();
+    expect(screen.getByText("Not measured or incomplete")).toBeTruthy();
+    expect(screen.getByText(/2026-11-27 HALTCO \(fundamental\): no price after 2026-12-04/))
+      .toBeTruthy();
+    expect(screen.queryByText(/CUPID \(fundamental\):/)).toBeNull();
+  });
+
+  it("says when there are no strike-outs yet", async () => {
+    api.getForwardReview.mockResolvedValue({ red_spells: [], fills: FILLS,
+      vetoes: { cases: [], groups: [], min_cases: 30, basis: "" } });
+    render(<ForwardReview />);
+    expect(await screen.findByText("No strike-outs in the journal yet.")).toBeTruthy();
+  });
 });

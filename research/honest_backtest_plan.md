@@ -338,3 +338,100 @@ Rs 2.3 Cr of identical monthly deposits from Mar 2007 — so the test has ~2 ind
 (2) Capacity is not modelled: by the late years positions are ~Rs 3 Cr each in small/micro caps, filled at
 Monday open with fixed slippage — the late-year rupee figures are overstated until a volume-capped test is run.
 Both caveats apply to all four methods alike, so the A-vs-B/C/D comparison is less affected than the levels.
+
+## CAP1 — Capacity: how much capital the strategy can execute (declared 19 Dec 2026, before coding or running)
+
+**Rules frozen:** same universe (nse_dyn, NSE prices, delist 10d), ranking, vetoes, 20% stop, X3, 10 names
+at 10%, cap 10, tax, costs + slippage (30 + 25 bps), dates 2007-02-02 to 2026-07-17. Only execution
+capacity varies.
+
+**Capacity model:**
+- An order's daily capacity = participation % × the LOWER of (a) that day's full-day traded value
+  (close × volume) and (b) the stock's median daily traded value over the 20 sessions before the
+  decision Friday. NSE bhavcopies have no intraday volume, so the first-hour volume the review
+  suggested cannot be tested.
+- **Buys:** fill up to capacity on the Monday (partial fill); the unfilled part is dropped, not
+  carried into later days. A capped order below one share is skipped.
+- **Sells** (rank exits, stops, delisting, owner's choice to cap them too): sell up to capacity on
+  the trigger day at that day's fill; the rest sells on the following sessions at each day's open
+  (less slippage), up to capacity each day, until done. A position still being sold stays exposed
+  to the market.
+
+**Grid (15 runs + SIP):**
+- Capital Rs 10 L, 50 L, 1 Cr, 5 Cr: each at participation 1%, 2.5%, 5%, plus each capital
+  uncapped (the current model, for reference).
+- SIP path: Rs 1 L + Rs 1 L/month (SIP1 method A) at 1%.
+- Start S1 (2007-02-02). The size of the question doesn't justify 5 start dates yet.
+
+**Measured:** CAGR, worst fall, the share of planned buy value left unfilled, partial and skipped buy
+counts, days taken to complete sells, average idle cash, turnover, the largest order as a % of daily
+traded value, and executed final capital.
+
+**Headline:** 1% participation, partial fills, full costs, no carry-forward of unfilled buys.
+
+**Maximum capital (owner's choice: moderate):** the highest tested capital where, at 1% participation:
+1. CAGR is no more than 2.0 points below the Rs 10 L capped run, AND at least 3.0 points above the
+   MidSmall400 TRI;
+2. the worst fall is no more than 3.0 points deeper than the Rs 10 L capped run;
+3. unfilled buys are under 20% of planned buy value.
+
+If Rs 10 L itself fails, the strategy has no demonstrated capacity even at Rs 10 L. The SIP path
+passes if its yearly capped results stay within the same limits up to the year its corpus first
+exceeds the maximum capital; that year is reported as the point to stop adding money.
+
+**CAP1 amendment (19 Dec 2026, after an external review, BEFORE any CAP1 run; no results seen):**
+- *Direction of the hindsight.* The cap uses min(that day's full traded value, prior 20-day median).
+  The minimum can only shrink an order, so day volume makes the cap stricter, not looser; a
+  prior-median-only cap would be looser. What is optimistic is the **price**: an order up to the
+  cap fills entirely at Monday's open, with no market impact for trading through the day.
+  CAP1's maximum capital is therefore reported as **a preliminary upper bound**.
+- *Impact sensitivity (added).* Each capital at 1% participation is re-run with slippage 50 bps
+  instead of 25 bps (4 runs, ids `CAP1-<cap>-P1-S50`). 50 bps covers the first live reading
+  (buys 0.38% above the Yahoo open). The maximum capital must pass the rule under BOTH slippages.
+- *Extra pass gates (added).* For a capital to pass, also: no sale still being sold at the end of
+  the run, and the worst sell takes no more than 10 sessions to complete.
+- *Unfilled measure.* Counts every rupee the cap removes (an order never exceeds its cap); a
+  "partial" buy is one cut by at least 1%.
+- *Not the live rule.* A capped buy becomes an undersized position, whereas the live plan defers an
+  order that can't be filled in full. CAP1 measures execution capacity, not a live-identical rule.
+  Only the main buy path, rank exits and stops are capped; SIP top-ups, RED trims, Renko and
+  re-entry buys are not, and none of them is used in this grid.
+- *SIP path, precise.* `CAP1-SIP-P1` is compared with the uncapped `SIP-A-S1` (same start and
+  deposits): XIRR after exit tax, NAV CAGR, NAV worst fall and unfilled %. The year to stop adding
+  money is the first year-end at which the SIP account (rupee equity) exceeds the maximum capital
+  from the lump-sum grid.
+
+**CAP1 amendment 2 (19 Dec 2026, after a second review, BEFORE any CAP1 run; no results seen):**
+- *Bug fixed:* a capacity-limited exit used to free its slot at once, so a replacement could be bought
+  while the old shares were still held, pushing the portfolio past 10 names or a sector cap. Now a
+  position still being sold keeps its slot and sector until it is gone. On the Monday an exit only
+  part-fills, one of that week's lowest-ranked buys is dropped per unfinished exit (counted as
+  `buys_blocked_by_unfinished_exits`; `max_positions` is reported). A test confirms that without the
+  fix a 3-slot portfolio reached 4 names.
+  **Superseded by amendment 3:** buys are no longer dropped lowest-rank-first; the blocked buys are
+  chosen by the combined slot, sector and microcap re-fit against the actual Monday holdings.
+- *Sell gate tightened:* the hard pass gate is now **every sell completes within 5 sessions** (one
+  weekly cycle), replacing 10; completion within 10 sessions is reported for information only. No
+  sale may still be open at the end of the run.
+- *Ceiling:* ₹5 Cr is the largest capital tested. If ₹5 Cr passes, the result is "at least ₹5 Cr,
+  provisionally", never extrapolated above it.
+- 50 bps remains a flat stress: it doesn't model impact rising with order size, or stressed
+  liquidity.
+
+**CAP1 amendment 3 (19 Dec 2026, after a third review, BEFORE any CAP1 run; no results seen):**
+- *Second bug fixed:* dropping the lowest-ranked buy kept the position count right, but could still
+  breach the sector or microcap cap. For example, a part-sold Auto exit plus an Auto replacement
+  makes 4 Auto names when the dropped buy was IT. Now, every Monday of a capacity run, the week's buys
+  are re-fitted with the real cap rules against the ACTUAL Monday holdings (including positions still
+  being sold), so slots, the sector cap and the microcap cap hold together.
+- *Measured on the Monday book* (right after buys, so a breach that clears before Friday is still
+  seen): `max_positions_after_buys`, `max_sector_count`, `max_microcap_count`. Extra pass gate:
+  none of them exceeds its cap (10 names, 3 per sector, 4 microcaps).
+- Tests: a slot case, a same-sector case and a same-microcap case. With the re-fit switched off,
+  all three fail (4 names in 3 slots; 2 names in a 1-per-sector cap); with it on, all three pass.
+
+**Renko trials invalid (found 19 Dec 2026):** the Renko exit in `_apply_stops` replayed a holding's
+earlier closes only inside the zero-brick branch, so a normal brick restarted from the entry price
+every week. T6A-renko-5pct-2rev, T6B-renko-10pct-2rev and T6C-renko-2atr-2rev were run with this bug,
+so their results don't measure the declared rule. The engine is fixed and tested; the trials have
+not been re-run (Renko was rejected and the rules are frozen).

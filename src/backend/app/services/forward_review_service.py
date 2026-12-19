@@ -41,7 +41,8 @@ from ..integrations import stock_prices
 from ..repositories import journal_repository
 from ..repositories import ledger_repository as ledger
 from ..schemas.forward_review import (
-    FillRow, FillSummary, ForwardReview, SpellHolding, SpellReview,
+    FillRow, FillSummary, ForwardReview, SpellHolding, SpellReview, VetoCase, VetoGroup,
+    VetoReview,
 )
 
 
@@ -246,5 +247,138 @@ def fill_quality(ledger_df=None, prices=None) -> FillSummary:
         min_for_calibration=MIN_FOR_CALIBRATION)
 
 
+# --- 3. veto tracking (19 Dec 2026) ---------------------------------------------
+
+VETO_HORIZONS = (4, 13)              # weeks
+VETO_MIN_CASES = 30                  # matured cases before a group is read at all
+STOP_LOSS = 0.20                     # the live 20% entry stop
+
+# Normalised rule names, by keyword in the journal's cited reason.
+_RULES = [
+    (("ASM", "GSM"), "NSE surveillance (ASM/GSM)"),
+    (("pending corporate",), "pending corporate/regulatory action"),
+    (("interest coverage",), "interest coverage (retired 9 Dec 2026)"),
+    (("pledging",), "pledging (retired 11 Dec 2026)"),
+    (("50-DMA",), "below 50-DMA"),
+    (("20-DMA",), "over-extended vs 20-DMA"),
+    (("RSI",), "RSI too high"),
+    (("listed",), "listing age"),
+    (("sector_cap",), "sector cap"),
+    (("microcap_cap",), "microcap cap"),
+]
+
+
+def _rules(reasons: list[str]) -> list[str]:
+    out: list[str] = []
+    for r in reasons:
+        name = next((n for keys, n in _RULES if any(k in r for k in keys)), r)
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def _stop_adjusted(df: pd.DataFrame | None, friday: dt.date, weeks: int) -> float | None:
+    """% return of a position bought at the Monday open after `friday`, held
+    `weeks` weeks, cut at -20% if any low in the window reaches the stop.
+    None unless THIS stock's own bars reach the horizon: a name that stopped
+    trading mid-window is not measured on its stale last close."""
+    entry, entry_day = _open_after(df, friday)
+    if entry is None or entry <= 0:
+        return None
+    horizon = friday + dt.timedelta(days=7 * weeks)
+    if df.index[-1].date() < horizon:
+        return None
+    w = df[(df.index.date >= entry_day) & (df.index.date <= horizon)]
+    if w.empty:
+        return None
+    if float(w["low"].min()) <= entry * (1 - STOP_LOSS):
+        return round(-STOP_LOSS * 100, 2)
+    return round((float(w["close"].iloc[-1]) / entry - 1) * 100, 2)
+
+
+def veto_review(entries=None, prices=None) -> VetoReview:
+    entries = list(reversed(entries if entries is not None else journal_repository.read_entries()))
+    # Episodes: the first week of each run of consecutive weekly strikes of a name.
+    last_struck: dict[str, dt.date] = {}
+    episodes: list[tuple[object, object]] = []          # (entry, strikeout)
+    for e in entries:
+        day = _date(e.date)
+        for s in e.strikeouts:
+            prev = last_struck.get(s.symbol)
+            if prev is None or (day - prev).days > 7:
+                episodes.append((e, s))
+            last_struck[s.symbol] = day
+    if not episodes:
+        return VetoReview(min_cases=VETO_MIN_CASES)
+    syms = sorted({s.symbol for _, s in episodes}
+                  | {b.symbol for e, _ in episodes for b in e.buys})
+    if prices is None:
+        prices = stock_prices.get_prices([f"{s}.NS" for s in syms])
+    # The newest bar of any series = how far the market data reaches. Used only
+    # to tell "not yet due" from "this stock stopped trading", never to mature.
+    market_last = max((df.index[-1].date() for df in prices.values() if df is not None
+                       and not df.empty), default=dt.date.min)
+
+    def ret(sym, friday, weeks):
+        return _stop_adjusted(prices.get(f"{sym}.NS"), friday, weeks)
+
+    def mean(xs):
+        xs = [x for x in xs if x is not None]
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    cases: list[VetoCase] = []
+    for e, s in episodes:
+        friday = _date(e.date)
+        buys = [b.symbol for b in e.buys]
+        c = VetoCase(date=e.date, symbol=s.symbol, rank=s.rank, step=s.step,
+                     rules=_rules(s.reasons), reasons=s.reasons)
+        c.ret_4w, c.ret_13w = (ret(s.symbol, friday, w) for w in VETO_HORIZONS)
+        notes: list[str] = []
+        own = prices.get(f"{s.symbol}.NS")
+        own_last = own.index[-1].date() if own is not None and not own.empty else None
+        due = friday + dt.timedelta(days=7 * VETO_HORIZONS[0])
+        if market_last >= due and (own_last is None or own_last < due):
+            notes.append((f"no price after {own_last.isoformat()}" if own_last
+                          else "no price data") + " — stopped trading or not covered; not measured")
+        # The benchmark is complete or absent: if any selected buy cannot be
+        # measured at a horizon, that week has no benchmark there (no silent
+        # averaging over the survivors), and the case says how many were missing.
+        for w, mine, attr in zip(VETO_HORIZONS, (c.ret_4w, c.ret_13w),
+                                 ("buys_ret_4w", "buys_ret_13w")):
+            rs = [ret(b, friday, w) for b in buys]
+            if rs and all(r is not None for r in rs):
+                setattr(c, attr, mean(rs))
+            elif rs and mine is not None:
+                notes.append(f"benchmark incomplete at {w}w: {sum(r is None for r in rs)} of "
+                             f"{len(rs)} selected buys not measurable")
+        if not buys and market_last >= due:
+            notes.append("no selected buys that week — nothing to compare with")
+        c.note = "; ".join(notes)
+        cases.append(c)
+
+    keys: dict[str, list[VetoCase]] = {}
+    for c in cases:
+        keys.setdefault(f"step: {c.step}", []).append(c)
+        for r in c.rules:
+            keys.setdefault(f"rule: {r}", []).append(c)
+    groups: list[VetoGroup] = []
+    for key, cs in keys.items():
+        m4 = [c for c in cs if c.ret_4w is not None and c.buys_ret_4w is not None]
+        m13 = [c for c in cs if c.ret_13w is not None and c.buys_ret_13w is not None]
+        judged = m13 if m13 else m4
+        attr = ("ret_13w", "buys_ret_13w") if m13 else ("ret_4w", "buys_ret_4w")
+        helped = (round(sum(getattr(c, attr[0]) < getattr(c, attr[1]) for c in judged)
+                        / len(judged), 3) if judged else None)
+        groups.append(VetoGroup(
+            key=key, cases=len(cs), matured_4w=len(m4), matured_13w=len(m13),
+            mean_ret_4w=mean([c.ret_4w for c in m4]),
+            mean_buys_ret_4w=mean([c.buys_ret_4w for c in m4]),
+            mean_ret_13w=mean([c.ret_13w for c in m13]),
+            mean_buys_ret_13w=mean([c.buys_ret_13w for c in m13]),
+            helped_share=helped, readable=len(m13) >= VETO_MIN_CASES))
+    groups.sort(key=lambda g: (not g.key.startswith("step:"), -g.cases, g.key))
+    return VetoReview(cases=cases, groups=groups, min_cases=VETO_MIN_CASES)
+
+
 def review() -> ForwardReview:
-    return ForwardReview(red_spells=red_spells(), fills=fill_quality())
+    return ForwardReview(red_spells=red_spells(), fills=fill_quality(), vetoes=veto_review())

@@ -23,6 +23,7 @@ liquidity half of the strategy, and this is reported with every run.
 from __future__ import annotations
 
 import datetime as dt
+from collections import Counter
 import logging
 import math
 import random
@@ -33,6 +34,7 @@ import pandas as pd
 from .. import config as app_config
 from ..domain import scoring_formula
 from ..domain import strategy
+from ..domain.strategy.sectors import canonical_sector
 from ..schemas.scanner import ScannerFilters
 from . import benchmarks
 from . import config as bt_config
@@ -268,9 +270,7 @@ def _fib_retracement(df: pd.DataFrame | None, window: int = 126) -> float:
     k = int(np.argmax(c))
     if k == 0:
         return float("nan")                   # no swing low before the high
-    hi, lo = c[k], float(c[:k].min())
-    if hi <= lo:
-        return float("nan")
+    hi, lo = c[k], float(c[:k].min())         # argmax is the FIRST max, so lo < hi
     return float((hi - c[-1]) / (hi - lo))
 
 
@@ -338,6 +338,7 @@ def _run_backtest(
     cash_tiers: list | None = None,
     rebound_mode: dict | None = None,
     contribution: dict | None = None,
+    capacity: dict | None = None,
     progress=None,
 ) -> dict:
     # Research: idle cash earns by tiers instead of one flat yield, e.g. a
@@ -390,6 +391,68 @@ def _run_backtest(
     sip_pending = False
     sip_topups = sip_trims = 0
     sip_cash_frac: list[float] = []
+    # Research: execution capacity (CAP1, 19 Dec 2026). Each order's daily
+    # capacity = participation_pct % of the LOWER of that day's traded value
+    # (close x volume) and the median daily traded value over the
+    # `median_window` sessions before the decision Friday. Buys fill up to it
+    # (the rest is dropped); with `sells` on, a sale above it is spread over the
+    # following sessions at each day's open, the position staying exposed.
+    if capacity is not None:
+        if not 0 < float(capacity.get("participation_pct", 0)) <= 100:
+            raise BacktestError("capacity needs participation_pct in (0, 100].")
+        if int(capacity.get("median_window", 20)) < 1:
+            raise BacktestError("capacity median_window must be >= 1.")
+    cap_stats = {"planned_buy_value": 0.0, "lost_buy_value": 0.0, "partial_buys": 0,
+                 "skipped_buys": 0, "capped_sells": 0, "sell_sessions": [],
+                 "max_order_pct_of_day_value": 0.0, "buys_blocked_by_unfinished_exits": 0,
+                 "max_positions_after_buys": 0, "max_sector_count": 0, "max_microcap_count": 0}
+    sell_queue: dict[str, dict] = {}       # sym -> {"since", "last", "reason", "friday", "sessions"}
+
+    def cap_value(sym: str, day: dt.date, friday: dt.date) -> tuple[float, float]:
+        """(capacity in rupees, that day's traded value) for one stock on `day`."""
+        d = price_store.get(f"{sym}.NS", as_of=day)   # held or candidate: always priced
+        bar = d[d.index.date == day]
+        day_tv = float((bar["close"] * bar["volume"]).iloc[-1]) if len(bar) else 0.0
+        hist = d[d.index.date <= friday].tail(int(capacity.get("median_window", 20)))
+        med = float((hist["close"] * hist["volume"]).median()) if len(hist) else 0.0
+        cap = float(capacity["participation_pct"]) / 100 * max(0.0, min(day_tv, med))
+        return (cap if math.isfinite(cap) else 0.0), day_tv
+
+    def note_order(value: float, day_tv: float) -> None:
+        if day_tv > 0:
+            cap_stats["max_order_pct_of_day_value"] = max(
+                cap_stats["max_order_pct_of_day_value"], value / day_tv * 100)
+
+    def sell_capped(sym: str, ref: float, day: dt.date, friday: dt.date, reason: str) -> float:
+        """Sell what today's capacity allows (all of it when uncapped); queue the
+        rest for the following sessions. Returns the rupee value traded."""
+        h = pf.holdings[sym]                     # callers only pass held symbols
+        if capacity is None or not capacity.get("sells", True):
+            tr = pf.sell(sym, ref, day, reason=reason, fill_price=pf.costs.fill_price(ref, "sell"))
+            return tr.value if tr else 0.0
+        fill = pf.costs.fill_price(ref, "sell")
+        cap, day_tv = cap_value(sym, day, friday)
+        q = int(cap // fill) if fill > 0 else 0
+        q_entry = sell_queue.get(sym)
+        if q >= h.qty:
+            tr = pf.sell(sym, ref, day, reason=reason, fill_price=fill)
+            if q_entry is not None:
+                cap_stats["sell_sessions"].append(q_entry["sessions"] + 1)
+                sell_queue.pop(sym, None)
+            elif tr:
+                cap_stats["sell_sessions"].append(1)
+        else:
+            tr = pf.trim(sym, (q + 0.5) / h.qty, ref, day, reason=reason) if q >= 1 else None
+            if q_entry is None:
+                cap_stats["capped_sells"] += 1
+                sell_queue[sym] = {"since": day, "last": day, "reason": reason,
+                                   "friday": friday, "sessions": 1}
+            else:
+                q_entry["last"] = day
+                q_entry["sessions"] += 1
+        if tr:
+            note_order(tr.value, day_tv)
+        return tr.value if tr else 0.0
     rb_worst, rb_until, rb_prev = 0.0, -1, None
     rb_triggers: list[dict] = []
     rb_weeks_off = 0
@@ -701,6 +764,11 @@ def _run_backtest(
 
                 # Ranks 1..N only, minus what we already hold and what we're exiting.
                 keep = {a.symbol for a in audit if a.symbol not in exits}
+                if sell_queue:
+                    # CAP1: a position still being sold (capacity-limited) keeps its
+                    # slot and sector until it is gone; it is not "exited" again.
+                    exits = [s for s in exits if s not in sell_queue]
+                    keep |= {s for s in sell_queue if s in pf.holdings}
                 shortlist = [
                     strategy.RankedName(c.symbol, c.rank, c.sector)
                     for c in candidates
@@ -830,6 +898,11 @@ def _run_backtest(
             for sym in exits:                                   # sells first
                 px = opens.get(sym)
                 if px is not None:
+                    if capacity is not None:
+                        traded_value += sell_capped(
+                            sym, px, monday, friday,
+                            "regime_red" if sym in red_exits else "rank_exit")
+                        continue
                     t = pf.sell(sym, px, monday,
                                 reason="regime_red" if sym in red_exits else "rank_exit")
                     if t:
@@ -868,6 +941,23 @@ def _run_backtest(
                                 traded_value += t.value
                                 topups.append(sym)
                 trimmed.clear()
+                if capacity is not None and buys:
+                    # CAP1: Friday's caps assumed this week's exits are gone. One that
+                    # only part-filled is still held, so the buys are re-fitted to the
+                    # ACTUAL Monday holdings: slots, sector cap and microcap cap all at
+                    # once (a plain "drop the lowest-ranked buy" can still breach a
+                    # sector or microcap cap).
+                    held_now = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
+                                for s in pf.symbols()]
+                    refit = strategy.apply_caps(
+                        [strategy.RankedName(b.symbol, b.rank, b.sector) for b in buys],
+                        held_now, micro)
+                    allowed = {b.symbol for b in refit.buys}
+                    dropped = [b.symbol for b in buys if b.symbol not in allowed]
+                    if dropped:
+                        cap_stats["buys_blocked_by_unfinished_exits"] += len(dropped)
+                        blocked_buys.extend(dropped)
+                        buys = [b for b in buys if b.symbol in allowed]
                 for b in buys:
                     if unfilled_exits:
                         blocked_buys.append(b.symbol)
@@ -885,11 +975,29 @@ def _run_backtest(
                     if pf.cash < budget_each * bt_config.MIN_FILL_FRACTION:
                         deferred.append(b.symbol)
                         continue
-                    t = pf.buy(b.symbol, px, min(budget_each, pf.cash), monday,
+                    alloc = min(budget_each, pf.cash)
+                    if capacity is not None:
+                        cap, day_tv = cap_value(b.symbol, monday, friday)
+                        cap_stats["planned_buy_value"] += alloc
+                        if cap < pf.costs.fill_price(px, "buy"):
+                            cap_stats["skipped_buys"] += 1
+                            cap_stats["lost_buy_value"] += alloc
+                            entry_filtered.append(b.symbol)   # no capacity: slot stays empty
+                            continue
+                        # Every rupee the cap removes counts as lost (an order never
+                        # exceeds its cap); "partial" counts orders cut by >= 1%.
+                        cut = cap < 0.99 * alloc
+                        cap_stats["lost_buy_value"] += max(0.0, alloc - cap)
+                        alloc = min(alloc, cap)
+                    t = pf.buy(b.symbol, px, alloc, monday,
                                stop_multiplier=stop_multiplier,
                                sector=sector_of.get(b.symbol, ""),
                                sleeve=sleeve_of.get(b.symbol, ""),
                                reason=f"rank_{b.rank}")
+                    if capacity is not None and t:
+                        note_order(t.value, day_tv)
+                        if cut:
+                            cap_stats["partial_buys"] += 1
                     if t:
                         traded_value += t.value
                         if reentry is not None:          # a ranked buy resets the anchor
@@ -938,12 +1046,25 @@ def _run_backtest(
                                 sip_topups += 1
                                 h.stop_price = max(old_stop, h.stop_price)
 
+        if capacity is not None:                 # CAP1: the book right after Monday's buys
+            held_now = pf.symbols()
+            cap_stats["max_positions_after_buys"] = max(cap_stats["max_positions_after_buys"],
+                                                        len(held_now))
+            if held_now:
+                sc = Counter(canonical_sector(sector_of.get(s, "")) for s in held_now)
+                cap_stats["max_sector_count"] = max(cap_stats["max_sector_count"], max(sc.values()))
+                cap_stats["max_microcap_count"] = max(
+                    cap_stats["max_microcap_count"], sum(1 for s in held_now if s in micro))
+
         # --- through the week: stops --------------------------------------
         next_friday = fridays[i + 1]
         reentries: list[str] = []
         if reentry is None:
             stop_hits = _apply_stops(pf, tickers, monday, next_friday, traded_value,
-                                     renko=renko)
+                                     renko=renko,
+                                     cap_sell=(lambda s, r, d, why: sell_capped(s, r, d, friday, why))
+                                     if capacity is not None else None,
+                                     queue=sell_queue if capacity is not None else None)
             traded_value = stop_hits["traded_value"]
         else:
             # Day by day, so a name stopped on Tuesday can be re-bought on
@@ -954,7 +1075,10 @@ def _run_backtest(
             days = [d for d in index_days if monday is not None and monday <= d <= next_friday]
             max_wait = reentry.get("max_wait_weeks")
             for day in days:
-                h = _apply_stops(pf, tickers, day, day, stop_hits["traded_value"], renko=renko)
+                h = _apply_stops(pf, tickers, day, day, stop_hits["traded_value"], renko=renko,
+                                 cap_sell=(lambda s, r, d, why: sell_capped(s, r, d, friday, why))
+                                 if capacity is not None else None,
+                                 queue=sell_queue if capacity is not None else None)
                 stop_hits["symbols"] += h["symbols"]
                 stop_hits["traded_value"] = h["traded_value"]
                 n_trades_seen = _arm_reentries(pf, anchor, pending, reentered, n_trades_seen,
@@ -1093,6 +1217,34 @@ def _run_backtest(
     out["config"]["rebound_mode"] = rebound_mode
     out["config"]["rebound_triggers"] = rb_triggers
     out["config"]["rebound_weeks_veto_off"] = rb_weeks_off
+    if capacity is not None:
+        planned = cap_stats["planned_buy_value"]
+        ss = cap_stats["sell_sessions"]
+        out["config"]["capacity"] = {
+            **capacity,
+            "planned_buy_value": round(planned, 2),
+            # Value lost to the cap only (cut orders + skipped ones), not share rounding.
+            "lost_buy_value": round(cap_stats["lost_buy_value"], 2),
+            "unfilled_buy_pct": round(cap_stats["lost_buy_value"] / planned * 100, 2)
+            if planned else 0.0,
+            "partial_buys": cap_stats["partial_buys"], "skipped_buys": cap_stats["skipped_buys"],
+            "capped_sells": cap_stats["capped_sells"],
+            "avg_sell_sessions": round(sum(ss) / len(ss), 2) if ss else 0.0,
+            "max_sell_sessions": max(ss) if ss else 0,
+            "still_selling_at_end": sorted(sell_queue),
+            "max_order_pct_of_day_value": round(cap_stats["max_order_pct_of_day_value"], 2),
+            "buys_blocked_by_unfinished_exits": cap_stats["buys_blocked_by_unfinished_exits"],
+            "max_positions": max(r["positions"] for r in equity_rows),          # Friday marks
+            "max_positions_after_buys": cap_stats["max_positions_after_buys"],  # Monday books
+            "max_sector_count": cap_stats["max_sector_count"],
+            "max_microcap_count": cap_stats["max_microcap_count"],
+        }
+        out["limitations"] = out.get("limitations", []) + [
+            f"CAPACITY ({capacity}): each order is limited to {capacity['participation_pct']}% of "
+            "the lower of that day's traded value and the prior median; unfilled buys are "
+            "dropped" + ("; large sells are spread over following sessions" if capacity.get(
+                "sells", True) else "") + ". Delisted holdings still exit in full. A research "
+            "rule, not part of the live strategy."]
     if contribution is not None:
         _sip_block(out, pf, equity_rows, sip_units, sip_flows, exposure, contribution,
                    starting_capital=starting_capital, start=fridays[0],
@@ -1236,7 +1388,7 @@ class _Renko:
 
 def _apply_stops(pf: Portfolio, tickers: list[str], start: dt.date | None,
                  end: dt.date | None, traded_value: float,
-                 renko: dict | None = None) -> dict:
+                 renko: dict | None = None, cap_sell=None, queue: dict | None = None) -> dict:
     """Close any position whose daily LOW pierced its stop during the week.
 
     Fill = min(stop, that day's open), less configured slippage.
@@ -1247,7 +1399,31 @@ def _apply_stops(pf: Portfolio, tickers: list[str], start: dt.date | None,
     if start is None or end is None:
         return {"symbols": hits, "traded_value": traded_value}
 
+    def drain_queue(value: float) -> float:
+        """Capacity research (CAP1): positions being sold continue, one capped
+        tranche per session at that day's open, after the day last sold."""
+        for sym in list(queue or {}):
+            df = price_store.get(f"{sym}.NS", as_of=end)
+            if sym not in pf.holdings or df is None:
+                queue.pop(sym, None)
+                continue
+            window = df[(df.index.date >= start) & (df.index.date <= end)]
+            for ts, row in window.iterrows():
+                if ts.date() <= queue[sym]["last"]:
+                    continue
+                day_open = float(row["open"])
+                if not math.isfinite(day_open) or day_open <= 0:
+                    continue
+                value += cap_sell(sym, day_open, ts.date(), queue[sym]["reason"])
+                if sym not in pf.holdings:
+                    break
+        return value
+
+    traded_value = drain_queue(traded_value)          # sales carried over from earlier days
+
     for sym in pf.symbols():
+        if queue is not None and sym in queue:
+            continue
         h = pf.holdings[sym]
         df = price_store.get(f"{sym}.NS", as_of=end)
         if df is None:
@@ -1259,8 +1435,11 @@ def _apply_stops(pf: Portfolio, tickers: list[str], start: dt.date | None,
                 bricks = _Renko(renko, h.entry_price, atr)
             if bricks is not None and not bricks.b > 0:
                 bricks = None                  # a zero brick would never move
+            if bricks is not None:
                 # Replay the closes already seen since entry, so the top brick
-                # is where it was at the start of this week.
+                # is where it was at the start of this week. (Fixed 19 Dec 2026:
+                # this replay was nested under the zero-brick branch, so valid
+                # bricks restarted from the entry price every week.)
                 for c in df["close"][(df.index.date >= h.entry_date)
                                      & (df.index.date < start)].to_numpy(dtype=float):
                     bricks.exit_on(c)
@@ -1284,12 +1463,18 @@ def _apply_stops(pf: Portfolio, tickers: list[str], start: dt.date | None,
                     raise BacktestError(
                         f"Cannot price stop for {sym} on {ts.date()}: invalid open.")
                 fill = min(h.stop_price, day_open)
+                if cap_sell is not None:
+                    traded_value += cap_sell(sym, fill, ts.date(), "stop_hit")
+                    hits.append(sym)
+                    break
                 fill = pf.costs.fill_price(fill, "sell")
                 t = pf.sell(sym, fill, ts.date(), reason="stop_hit", fill_price=fill)
                 if t:
                     traded_value += t.value
                     hits.append(sym)
                 break
+    if queue:
+        traded_value = drain_queue(traded_value)      # stops that only part-filled this week
     return {"symbols": hits, "traded_value": traded_value}
 
 

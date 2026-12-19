@@ -1133,3 +1133,48 @@ def test_fundamental_filter_strikes_buys_and_is_reported(market, monkeypatch):
 def test_bad_fundamental_filter_is_a_clear_error(market):
     with pytest.raises(engine.BacktestError):
         _run(fundamental_filter={"max_debt": 1})
+
+
+class _PassAll(_StrikeAll):
+    def metrics(self, sym, as_of, price=None):
+        return {"roe": 0.30}                       # known, and above the bar
+
+
+def test_names_that_pass_the_fundamental_filter_are_still_bought(market, monkeypatch):
+    """Eliminate-only: a filter every name passes changes nothing about the buys."""
+    monkeypatch.setattr(engine.fpit, "FundamentalsPIT", _PassAll)
+    res = _run(filter_id="always_green", fundamental_filter={"min_roe": 0.15})
+    base = _run(filter_id="always_green")
+    checks = res["config"]["fundamental_checks"]
+    assert checks["checked"] > 0 and checks["struck"] == 0 and checks["unknown"] == 0
+    assert [t for t in res["trades"] if t["side"] == "buy"] == \
+        [t for t in base["trades"] if t["side"] == "buy"]
+
+
+def test_reentry_respects_its_wait_window_slots_and_cash(market, monkeypatch):
+    """A 1-week wait lets pending re-entries expire; with 2 slots at 45% each, a
+    re-entry can also be refused for want of a slot or of cash. Each limit can
+    only remove re-entries, never add them."""
+    monkeypatch.setattr(app_config, "TARGET_PORTFOLIO_MAX", 2)
+    kw = dict(position_weight_pct=45.0, rank_exit_threshold=2)       # frequent exits
+    unlimited = _run(reentry={"max_wait_weeks": None}, **kw)
+    short = _run(reentry={"max_wait_weeks": 1}, **kw)
+    n = lambda r: sum(t["reason"] == "reentry" for t in r["trades"])   # noqa: E731
+    assert n(unlimited) > 0 and n(short) <= n(unlimited)
+    for res in (short, unlimited):
+        assert max(r["positions"] for r in res["equity_curve"]) <= 2
+
+
+def test_reentries_need_a_bar_that_day_and_enough_cash(market, monkeypatch):
+    """No stock trades on Wed 16 Mar 2022, so nothing is re-bought that day. With
+    3 slots at 45% each, a third position can never be afforded, so a re-entry
+    into the free slot is refused for want of cash: cash never goes negative."""
+    monkeypatch.setattr(app_config, "TARGET_PORTFOLIO_MAX", 3)
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        price_store.save(f"S{i}.NS", df.drop(pd.Timestamp("2022-03-16")))
+    res = _run(position_weight_pct=45.0, rank_exit_threshold=2,
+               reentry={"max_wait_weeks": None})
+    assert not [t for t in res["trades"] if t["date"] == "2022-03-16"]
+    assert all(r["cash"] >= 0 for r in res["equity_curve"])
+    assert max(r["positions"] for r in res["equity_curve"]) <= 2      # never a third

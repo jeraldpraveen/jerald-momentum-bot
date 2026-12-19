@@ -1384,6 +1384,15 @@ export interface components {
              *     }
              */
             fills: components["schemas"]["FillSummary"];
+            /**
+             * @default {
+             *       "cases": [],
+             *       "groups": [],
+             *       "min_cases": 30,
+             *       "basis": "Forward record only. Each struck name is 'bought' at the Monday open after its strike and compared with that week's SELECTED buys (the Friday list, not necessarily funded or filled) over 4 and 13 weeks, both stop-adjusted (a 20% fall counts as -20%). Charges, tax and later rank exits are left out. Weekly strikes of the same name count once. A stock is measured only on its own bars. A group means nothing until it has min_cases matured cases. The cost or gain of buying a struck name later is not measured."
+             *     }
+             */
+            vetoes: components["schemas"]["VetoReview"];
         };
         /**
          * FrozenFormulaOut
@@ -3122,6 +3131,98 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VetoCase
+         * @description One veto episode: a name struck (first week of a run of weekly strikes).
+         */
+        VetoCase: {
+            /** Date */
+            date: string;
+            /** Symbol */
+            symbol: string;
+            /** Rank */
+            rank: number;
+            /** Step */
+            step: string;
+            /**
+             * Rules
+             * @default []
+             */
+            rules: string[];
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: string[];
+            /** Ret 4W */
+            ret_4w?: number | null;
+            /** Ret 13W */
+            ret_13w?: number | null;
+            /** Buys Ret 4W */
+            buys_ret_4w?: number | null;
+            /** Buys Ret 13W */
+            buys_ret_13w?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** VetoGroup */
+        VetoGroup: {
+            /** Key */
+            key: string;
+            /** Cases */
+            cases: number;
+            /**
+             * Matured 4W
+             * @default 0
+             */
+            matured_4w: number;
+            /**
+             * Matured 13W
+             * @default 0
+             */
+            matured_13w: number;
+            /** Mean Ret 4W */
+            mean_ret_4w?: number | null;
+            /** Mean Buys Ret 4W */
+            mean_buys_ret_4w?: number | null;
+            /** Mean Ret 13W */
+            mean_ret_13w?: number | null;
+            /** Mean Buys Ret 13W */
+            mean_buys_ret_13w?: number | null;
+            /** Helped Share */
+            helped_share?: number | null;
+            /**
+             * Readable
+             * @default false
+             */
+            readable: boolean;
+        };
+        /** VetoReview */
+        VetoReview: {
+            /**
+             * Cases
+             * @default []
+             */
+            cases: components["schemas"]["VetoCase"][];
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["VetoGroup"][];
+            /**
+             * Min Cases
+             * @default 30
+             */
+            min_cases: number;
+            /**
+             * Basis
+             * @default Forward record only. Each struck name is 'bought' at the Monday open after its strike and compared with that week's SELECTED buys (the Friday list, not necessarily funded or filled) over 4 and 13 weeks, both stop-adjusted (a 20% fall counts as -20%). Charges, tax and later rank exits are left out. Weekly strikes of the same name count once. A stock is measured only on its own bars. A group means nothing until it has min_cases matured cases. The cost or gain of buying a struck name later is not measured.
+             */
+            basis: string;
         };
     };
     responses: never;

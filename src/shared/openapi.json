@@ -2910,6 +2910,15 @@
               "enough_to_calibrate": false,
               "min_for_calibration": 30
             }
+          },
+          "vetoes": {
+            "$ref": "#/components/schemas/VetoReview",
+            "default": {
+              "cases": [],
+              "groups": [],
+              "min_cases": 30,
+              "basis": "Forward record only. Each struck name is 'bought' at the Monday open after its strike and compared with that week's SELECTED buys (the Friday list, not necessarily funded or filled) over 4 and 13 weeks, both stop-adjusted (a 20% fall counts as -20%). Charges, tax and later rank exits are left out. Weekly strikes of the same name count once. A stock is measured only on its own bars. A group means nothing until it has min_cases matured cases. The cost or gain of buying a struck name later is not measured."
+            }
           }
         },
         "type": "object",
@@ -6785,6 +6794,220 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VetoCase": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rules",
+            "default": []
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons",
+            "default": []
+          },
+          "ret_4w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 4W"
+          },
+          "ret_13w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ret 13W"
+          },
+          "buys_ret_4w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buys Ret 4W"
+          },
+          "buys_ret_13w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buys Ret 13W"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "symbol",
+          "rank",
+          "step"
+        ],
+        "title": "VetoCase",
+        "description": "One veto episode: a name struck (first week of a run of weekly strikes)."
+      },
+      "VetoGroup": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "matured_4w": {
+            "type": "integer",
+            "title": "Matured 4W",
+            "default": 0
+          },
+          "matured_13w": {
+            "type": "integer",
+            "title": "Matured 13W",
+            "default": 0
+          },
+          "mean_ret_4w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Ret 4W"
+          },
+          "mean_buys_ret_4w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Buys Ret 4W"
+          },
+          "mean_ret_13w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Ret 13W"
+          },
+          "mean_buys_ret_13w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Buys Ret 13W"
+          },
+          "helped_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Helped Share"
+          },
+          "readable": {
+            "type": "boolean",
+            "title": "Readable",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "cases"
+        ],
+        "title": "VetoGroup"
+      },
+      "VetoReview": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/VetoCase"
+            },
+            "type": "array",
+            "title": "Cases",
+            "default": []
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/VetoGroup"
+            },
+            "type": "array",
+            "title": "Groups",
+            "default": []
+          },
+          "min_cases": {
+            "type": "integer",
+            "title": "Min Cases",
+            "default": 30
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis",
+            "default": "Forward record only. Each struck name is 'bought' at the Monday open after its strike and compared with that week's SELECTED buys (the Friday list, not necessarily funded or filled) over 4 and 13 weeks, both stop-adjusted (a 20% fall counts as -20%). Charges, tax and later rank exits are left out. Weekly strikes of the same name count once. A stock is measured only on its own bars. A group means nothing until it has min_cases matured cases. The cost or gain of buying a struck name later is not measured."
+          }
+        },
+        "type": "object",
+        "title": "VetoReview"
       }
     }
   }

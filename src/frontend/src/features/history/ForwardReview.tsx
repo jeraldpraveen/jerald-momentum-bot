@@ -67,6 +67,63 @@ export function ForwardReview() {
         </div>
       )}
 
+      <h4>Veto record — what struck names did next</h4>
+      {!data.vetoes || data.vetoes.groups.length === 0 ? (
+        <p className="muted">No strike-outs in the journal yet.</p>
+      ) : (
+        <>
+          <p className="muted">
+            {data.vetoes.cases.length} veto case(s). Each struck name is compared with that
+            week&apos;s selected buys (the Friday list, not necessarily filled), both bought at
+            Monday&apos;s open and cut at −20%. A stock is measured only on its own prices. A row
+            means nothing until it has {data.vetoes.min_cases} cases matured at 13 weeks; vetoes
+            stay frozen until then.
+          </p>
+          <div className="scan-table-wrap">
+            <table className="scan-table">
+              <thead>
+                <tr>
+                  <th>Veto</th><th className="num">Cases</th>
+                  <th className="num">Matured 4w / 13w</th>
+                  <th className="num">Struck, 13w</th><th className="num">Selected, 13w</th>
+                  <th className="num">Struck, 4w</th><th className="num">Selected, 4w</th>
+                  <th className="num">Veto helped</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.vetoes.groups.map((g) => (
+                  <tr key={g.key} className={g.readable ? "" : "row-ineligible"}>
+                    <td>{g.key}</td>
+                    <td className="num">{g.cases}</td>
+                    <td className="num">{g.matured_4w} / {g.matured_13w}</td>
+                    <td className="num">{pct(g.mean_ret_13w)}</td>
+                    <td className="num">{pct(g.mean_buys_ret_13w)}</td>
+                    <td className="num">{pct(g.mean_ret_4w)}</td>
+                    <td className="num">{pct(g.mean_buys_ret_4w)}</td>
+                    <td className="num">
+                      {g.helped_share == null ? "—" : `${Math.round(g.helped_share * 100)}%`}
+                      {g.readable ? "" : " (too few)"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.vetoes.cases.some((c) => c.note) && (
+            <>
+              <h4>Not measured or incomplete</h4>
+              <ul className="actions">
+                {data.vetoes.cases.filter((c) => c.note).map((c) => (
+                  <li key={`${c.date}-${c.symbol}`}>
+                    {c.date} {c.symbol} ({c.step}): {c.note}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+
       <h4>Fill quality — directional (your ledger vs a Yahoo reference)</h4>
       <p>
         Buys: {f.buys}, average {pct(f.mean_buy_slippage_pct)} versus the Yahoo reference open ·
