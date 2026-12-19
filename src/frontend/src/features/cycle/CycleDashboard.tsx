@@ -43,7 +43,7 @@ const STEPS: { id: StepKey; title: string; blurb: string }[] = [
   {
     id: "part_d_fundamental",
     title: "Fundamental Analysis",
-    blurb: "Ranks 1–15 only. Eliminate if promoter pledging > 20%, a pending structural action, or listed < 12 months.",
+    blurb: "Ranks 1–15 only. Eliminate if a pending structural action or listed < 12 months. Promoter pledging is shown as information only (Spec v2.7).",
   },
   {
     id: "part_d_technical",
@@ -53,7 +53,7 @@ const STEPS: { id: StepKey; title: string; blurb: string }[] = [
   {
     id: "part_d_risk_caps",
     title: "Risk Caps",
-    blurb: "Cap at 3 names per sector and 4 from the Microcap 250 sleeve; fill 8–12 slots. Unfilled slots stay in cash until next Friday.",
+    blurb: "Cap at 3 names per sector and 4 from the Microcap 250 sleeve; fill up to 10 slots. Unfilled slots stay in cash until next Friday.",
   },
   {
     id: "part_e_journal",

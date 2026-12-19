@@ -13,6 +13,7 @@ until then this limitation is reported with every run rather than hidden.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from dataclasses import dataclass
 
@@ -70,6 +71,35 @@ def load(universe_id: str) -> list[UniverseMember]:
                     if pd.notna(r.sleeve) and str(r.sleeve).strip() else "MIDSMALLCAP400"),
         ))
     return members
+
+
+def load_membership(universe_id: str) -> list[tuple[dt.date, dict[str, str]]] | None:
+    """Point-in-time membership, if the universe has one: a sorted list of
+    (effective_from, {symbol: sleeve}). None means a fixed universe.
+
+    File: `<id>.membership.csv` with effective_from, symbol, sleeve columns.
+    This is what removes survivorship bias: each week trades only the names
+    that were in the universe THEN, including ones later delisted.
+    """
+    p = bt_config.UNIVERSES_DIR / f"{universe_id}.membership.csv"
+    if not p.exists():
+        return None
+    df = pd.read_csv(p, dtype={"symbol": str})
+    out = []
+    for eff, g in df.groupby("effective_from"):
+        out.append((dt.date.fromisoformat(str(eff)),
+                    dict(zip(g["symbol"].str.upper(), g["sleeve"]))))
+    return sorted(out, key=lambda x: x[0])
+
+
+def active_on(schedule: list[tuple[dt.date, dict[str, str]]], day: dt.date) -> dict[str, str]:
+    """The membership in force on `day` (empty before the first one)."""
+    cur: dict[str, str] = {}
+    for eff, mem in schedule:
+        if eff > day:
+            break
+        cur = mem
+    return cur
 
 
 def save(universe_id: str, members: list[UniverseMember]) -> int:

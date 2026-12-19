@@ -23,9 +23,9 @@ that commits changes to the ledger and journal.
 | 1 | **Regime Gate** | Weekly Supertrend (1, 2.5) on NIFTY 500 → GREEN or RED. RED skips scan/rank/veto, writes the journal, and terminates. Another index can be run, but its decision is flagged *untested*. |
 | 2 | **Jerald Score** | Ranks the two Rulebook indices (the default) by a risk-adjusted momentum score. The formula is **frozen** (v2.3): it is shown, not edited, and the API refuses any other. A name whose latest price is over 7 days old is not ranked. |
 | 3 | **Portfolio Audit** | Flags holdings ranked worse than 50, or dropped from the universe, for Monday exit. A holding that could not be priced, or that the scan's own filter excluded, is kept and reported as *not audited*. |
-| 4 | **Fundamental** | Ranks 1–15 only: promoter pledging > 20%, interest cover < 2 (non-financials), pending structural action, listed < 12 months. |
+| 4 | **Fundamental** | Ranks 1–15 only: pending structural action, listed < 12 months. Promoter pledging is shown as information only (retired as a strike in Spec v2.7); interest cover was retired in Spec v2.6. |
 | 5 | **Technical** | Price below the 50-DMA, more than 30% above the 20-DMA, or RSI(14) > 82. |
-| 6 | **Risk Caps** | Max 3 per sector, max 4 microcap; fills 8–12 slots. Unfilled slots stay in cash. |
+| 6 | **Risk Caps** | Max 3 per sector, max 4 microcap; fills up to 10 slots (v2.8). Unfilled slots stay in cash. |
 | 7 | **Journal** | Writes the week's permanent record — ranks, exits, buys, strike-outs with cited reasons. |
 | 8 | **Monday Plan** | Liquidations first (per ticker: cancel that GTT, then sell), then buys at ~10% with stops at fill × 0.80. Undeployed cash is **parked in a liquid or overnight fund** — all proceeds on a RED week — and the plan says how much to redeem before a GREEN week's buys. |
 
@@ -381,6 +381,56 @@ Interest coverage ≥ 2 under X3 (V3) cost 5.3 points in 2019–2022 (35.85% aga
 - The ritual then continues through scan and audit, skips the buy steps, and journals the raised stops.
 - The Monday plan lists the GTT modifications before any rank exits.
 - Setting `RED_ACTION = "exit_all"` restores the old sell-everything rule.
+
+### Honest backtest: no survivorship bias (11 December 2026)
+
+**Why it was needed.** Every result above used today's 650 index stocks for all of history. Stocks that later collapsed, merged or delisted were missing, which flatters returns.
+
+**Data.**
+- NSE daily bhavcopies, January 2006 to December 2026: 8.5 million rows and 4,707 symbols, plus NSE's corporate-action list.
+- Built by `research/build_nse_universe.py` into the `nse_dyn` universe.
+- **Universe rule:** reconstituted every March and September, like NSE's indices. Stocks are ranked by 6-month median traded value, and ranks 101–750 are in. Ranks 501–750 form the microcap sleeve.
+- **Coverage:** 2,109 stocks were in the universe at some point, and **525 of them no longer trade**.
+- **Price adjustment:**
+  - Split and bonus ratios come from NSE's records. 99.1% of the 1,108 records are confirmed by the ex-date price gap.
+  - 98 unrecorded actions (mostly demergers) are confirmed by the price itself.
+  - Dividends are not added back, which makes these results slightly conservative.
+- **What the old backtest was missing:** in 2007, yfinance had prices for only 244 of the 650 stocks it was meant to cover.
+
+**Declared first.** The trials and pass rules were written before any run, in `research/honest_backtest_plan.md` and `research/trials_honest.json`. The window is February 2007 to July 2026, after tax, the same settings as above.
+
+| Run | X3 CAGR | Old rule CAGR | X3 worst fall | Old rule worst fall |
+|---|--:|--:|--:|--:|
+| H0: yfinance prices, today's universe (as before) | 21.19% | 18.49% | −44.2% | −39.9% |
+| H1: NSE prices, today's universe | 22.23% | 21.12% | −48.2% | −44.1% |
+| **H2: NSE prices, point-in-time universe (honest)** | **20.19%** | **18.58%** | **−59.3%** | **−53.3%** |
+| H3: as H2, delisted holdings worth zero | 19.43% | 17.80% | −59.3% | −53.3% |
+| H4: as H2, unknown-sector stocks share one sector bucket | 20.81% | 21.50% | −55.2% | −52.2% |
+
+The Midsmallcap 400 TRI made **14.18%** over the same window. Five random-pick runs on H2 made 5.1–10.0%, with a median of **8.44%**.
+
+**What it says.**
+1. **The strategy's edge is real (pass rule B: passed).**
+   - On the honest universe it makes 20.19% after tax: **6 points a year over the index and 11.8 over random picks** with the same rules, costs and tax.
+   - Survivorship bias was worth about 2–2.5 points (H1 → H2).
+   - Delisting barely matters: only 1–2 holdings ever went dark while held. The rank and stop exits get out first. Even valuing them at zero (H3) costs 0.8 points.
+2. **X3's advantage is smaller and less certain than it looked (pass rule A: FAILED).** X3 still makes more than the old rule in H2 and H3 (+1.6 points), but:
+   - its worst fall is 6.0 points deeper (−59.3% against −53.3%), past the declared 5-point limit;
+   - in H4 it makes *less* (20.81% against 21.50%).
+
+   Both worst falls are the 2007–08 crash. That year X3 lost 45.6% against 37.6%, because a stop 10% below each Friday close still gave back more than selling everything on the first RED Friday. Under the declared rule, X3 is **flagged for the owner's review**. The live rule is unchanged until the owner decides.
+3. **The 2008 drawdown is the real risk figure.** On the honest universe, about −53% to −59% is what this strategy can fall in a 2008-type crash, under either RED rule. The −40% to −45% quoted above came from the survivorship-biased data.
+4. **Pending-action check (P2): kept.** Only part of check 6 can be tested: schemes, demergers and rights issues from NSE's list, treated as pending in the 45 or 90 days before the ex-date. It struck 13 and 29 buys, and the result moved by +0.04 points either way, with no change to the worst fall. Under the declared rule that's inconclusive or no harm, so the live check stays.
+5. **Pledging check (P1): clearly hurts. Flagged for the owner's decision.**
+   - **Data:** NSE shareholding-pattern filings for every week a stock made the buy shortlist. 1,317 filings across 560 stocks were collected and all parsed. Each filing counts only from its NSE broadcast time.
+   - **Window:** July 2018 to July 2026. Filings in this format start in 2018.
+   - **Result:** striking stocks whose promoters have pledged more than 20% of their holding cut CAGR from **27.68% to 22.31%** and made the worst fall *worse* (−30.2% against −22.1%). 72 distinct names were struck, which meets the declared bar of a CAGR drop of at least 1 point, no drawdown improvement and at least 20 strikes.
+   - **Thresholds:** a 10% threshold hurt more. 50%, or 20% of total shares, were neutral on CAGR and still worsened the drawdown.
+   - **The likely reason:** momentum stocks with 20–50% pledging went on to return 22.6% on average over the next 13 weeks, against 5.4% for unpledged names. They did better in 8 of 9 years, with no more big crashes.
+   - **The limit:** the test cannot see 2008 or earlier, when pledge-driven collapses were worst.
+   - **Decision (11 Dec 2026, Spec v2.7):** the owner retired the pledging strike. The figure is still shown in Step 4 as information. The owner also **kept X3**, accepting its deeper crash fall for the higher return.
+
+Year by year, the honest run (H2) shows X3 ahead in 2007, 2009–2011, 2014, 2017, 2019 and 2021. The old rule is ahead in 2008, 2012, 2013, 2016, 2018, 2020 and 2023–2024; 2025 is a tie. Over 2007–2019, X3 made 12.7% against 10.7%. Over 2020–2025 it made 35.3% against 33.3%.
 
 ### Fundamentals tests (F0–F7, December 2026)
 

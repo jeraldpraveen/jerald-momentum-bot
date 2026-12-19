@@ -1,0 +1,100 @@
+[
+ {
+  "id": "CASH-FREE-X3",
+  "test": "cash",
+  "note": "H2 X3, idle cash 8% tax-free (overdraft, uncapped)",
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "cash_tiers": [
+   {
+    "upto": null,
+    "pct": 8.0,
+    "taxed": false
+   }
+  ]
+ },
+ {
+  "id": "CASH-FREE-EX",
+  "test": "cash",
+  "note": "H2 exit-all, idle cash 8% tax-free (overdraft, uncapped)",
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "cash_tiers": [
+   {
+    "upto": null,
+    "pct": 8.0,
+    "taxed": false
+   }
+  ],
+  "red_action": "exit_all"
+ },
+ {
+  "id": "CASH-REAL-X3",
+  "test": "cash",
+  "note": "H2 X3, overdraft tiers: 8% free to 84.5L, 5.6% free to 1.1Cr, 6.5% taxed above",
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "cash_tiers": [
+   {
+    "upto": 8450000,
+    "pct": 8.0,
+    "taxed": false
+   },
+   {
+    "upto": 11000000,
+    "pct": 5.6,
+    "taxed": false
+   },
+   {
+    "upto": null,
+    "pct": 6.5,
+    "taxed": true
+   }
+  ]
+ },
+ {
+  "id": "CASH-REAL-EX",
+  "test": "cash",
+  "note": "H2 exit-all, overdraft tiers: 8% free to 84.5L, 5.6% free to 1.1Cr, 6.5% taxed above",
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "cash_tiers": [
+   {
+    "upto": 8450000,
+    "pct": 8.0,
+    "taxed": false
+   },
+   {
+    "upto": 11000000,
+    "pct": 5.6,
+    "taxed": false
+   },
+   {
+    "upto": null,
+    "pct": 6.5,
+    "taxed": true
+   }
+  ],
+  "red_action": "exit_all"
+ }
+]

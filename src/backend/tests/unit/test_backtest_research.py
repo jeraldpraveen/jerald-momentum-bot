@@ -238,13 +238,12 @@ def test_the_backtest_never_opens_a_position_below_the_target_size(bt_dirs):  # 
     first_day = res["trades"][0]["date"]
     opening = [t["value"] for t in res["trades"] if t["date"] == first_day]
 
-    # Twelve names were selected, but 10% each only funds ten: ten full positions
-    # are opened and the other two are deferred — none is opened as a sliver.
+    # Spec v2.8: up to ten names are selected and 10% each funds exactly ten:
+    # ten full positions are opened — none as a sliver, nothing deferred.
     assert len(opening) == 10
     assert min(opening) >= 0.95 * 100_000
     week = next(w for w in res["weeks"] if w["buys"])       # the first week anything ranks
-    assert len(week["buys"]) == 12 and len(week["deferred"]) == 2
-    assert set(week["deferred"]) == set(week["buys"]) - set(week["held"])
+    assert len(week["buys"]) == 10 and week["deferred"] == []
 
 
 # =============================================================================

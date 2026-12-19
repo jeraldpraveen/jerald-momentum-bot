@@ -1,0 +1,83 @@
+[
+ {
+  "id": "PLG-BASE",
+  "test": "pledge",
+  "note": "H2 X3 2018-2026, no pledge veto",
+  "start": "2018-07-06",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0
+ },
+ {
+  "id": "PLG-20",
+  "test": "pledge",
+  "note": "H2 X3 + pledge veto >20% of promoter holding (live rule)",
+  "pledge_veto": {
+   "max_pct": 20,
+   "basis": "promoter"
+  },
+  "start": "2018-07-06",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0
+ },
+ {
+  "id": "PLG-10",
+  "test": "pledge",
+  "note": "sensitivity: >10% of promoter holding",
+  "pledge_veto": {
+   "max_pct": 10,
+   "basis": "promoter"
+  },
+  "start": "2018-07-06",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0
+ },
+ {
+  "id": "PLG-50",
+  "test": "pledge",
+  "note": "sensitivity: >50% of promoter holding",
+  "pledge_veto": {
+   "max_pct": 50,
+   "basis": "promoter"
+  },
+  "start": "2018-07-06",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0
+ },
+ {
+  "id": "PLG-20T",
+  "test": "pledge",
+  "note": "sensitivity: >20% of total shares",
+  "pledge_veto": {
+   "max_pct": 20,
+   "basis": "total"
+  },
+  "start": "2018-07-06",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0
+ }
+]

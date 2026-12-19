@@ -67,7 +67,7 @@ def test_requires_step5(at_step4, now_ist):  # noqa: F811
 
 def test_only_step4_survivors_are_evaluated(at_step4, monkeypatch, now_ist):  # noqa: F811
     # Strike ALPHA on fundamentals; it must not appear in Step 5.
-    _to_step5(now_ist, {"ALPHA": FundamentalAssessment(pledging_pct=99.0)})
+    _to_step5(now_ist, {"ALPHA": FundamentalAssessment(pending_action=True)})
     _patch_tech_prices(monkeypatch, {
         f"{s}.NS": _ohlcv(np.linspace(100, 200, 300)) for s, _ in CANDIDATES})
 

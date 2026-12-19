@@ -1,6 +1,49 @@
-# Master Momentum Specification (v2.6)
+# Master Momentum Specification (v2.8)
 **Pure momentum stock trading system — architecture pipeline**
 Status: CONFIRMED FOR CODING | Governing policy: Rulebook v1.1 | Amended: December 2026
+
+## Amendment Log (v2.7 -> v2.8) — ordered by the owner, 18 December 2026
+1. TARGET PORTFOLIO = UP TO 10 NAMES (was 8-12). Each name stays ~10% of total strategy
+   capital, so 10 full positions use 100%; the old 12-name ceiling asked for 120% and
+   was never reachable in the backtest (the 20.19% honest run held 7-10 names, never
+   more). Trial N1 (research/honest_backtest_plan.md, 2007-02 to 2026-07, X3, after tax):
+   ~10 names at 10% made 20.19%; 8 names at 12.5% 18.87%; 12 names at 8.33% 17.87%.
+   (N1's 15-name figure was void: it was capped at 12 slots.) Trial N2 confirmed it over
+   5 start dates (2007-02-02/09/16/23, 2008-01-04), slot cap = size: average CAGR
+   6 names 18.59%, 8 names 19.24%, 10 names 19.68%, 12 names 17.74%, 15 names 16.60%;
+   no size passed the declared rule to replace 10, and 15 lost to 10 in 5 of 5 start
+   dates. Caveat: 10's lead over 8 comes entirely from Feb-Dec 2007 (10: 78.6%, 8: 43.4%).
+   Measured from 2008 to 2026-07, 8 matched or beat 10 in all 5 start dates (17.65-19.31%
+   vs 17.28-18.29%), with a ~2-point shallower average worst fall. Read 8 vs 10 as a tie;
+   10 is kept because it passed the declared rule, not because it is clearly better.
+   Open slots = 10 minus survivors. A portfolio already above
+   10 is NOT trimmed: no new buys until rank exits bring it below 10. Takes effect from
+   the 2026-12-18 Friday.
+
+## Amendment Log (v2.6 -> v2.7) — ordered by the owner, 11 December 2026
+1. VETO CHECK 1 RETIRED AS A STRIKE. "Promoter pledging > 20%" no longer strikes or
+   flags; an entered figure is shown as information only, for the owner's judgement
+   on extreme cases. Evidence: the survivorship-free honest backtest (NSE prices,
+   point-in-time universe, delisted stocks included) with NSE shareholding-pattern
+   filings, each used only from its broadcast time (1,317 filings, 560 stocks, all
+   parsed), July 2018 to July 2026 under X3 (trial P1, research/honest_backtest_plan.md).
+   The > 20% veto cut CAGR from 27.68% to 22.31% and deepened the worst fall from
+   -22.1% to -30.2%, with 72 distinct names struck. The pass rule, declared before the
+   data was parsed, removed the check if it cost at least 1 point with no drawdown
+   improvement and at least 20 strikes. Limit: filings start in 2018, so 2008-type
+   pledge collapses could not be tested. The check numbering is unchanged; check 1 is
+   marked retired. Takes effect from the 2026-12-11 Friday.
+2. X3 KEPT BY THE OWNER'S DECISION, KNOWING ITS COST. On the honest backtest
+   (2007-02 to 2026-07, after tax) X3 made 20.19% a year against 18.58% for "sell
+   everything", but its worst fall was -59.3% against -53.3% (2008), which failed the
+   declared 5-point limit (pass rule A), and with unknown sectors pooled (H4) it made
+   less (20.81% vs 21.50%). The owner accepted the deeper crash fall for the higher
+   return. Plan position sizes and capital for a fall of about -55% to -60% in a
+   2008-type crash.
+3. CHECK 6 KEPT. The structured part (schemes, demergers, rights from NSE's list,
+   trial P2) struck 13-29 buys with no measurable effect: inconclusive, kept.
+4. THE TECHNICAL VETO STAYS IN FULL (V1, V2 under X3; not yet re-tested on the
+   honest universe).
 
 ## Amendment Log (v2.5 -> v2.6) — ordered by the owner, 9 December 2026
 1. VETO CHECK 2 RETIRED. "Interest coverage < 2 (non-financials)" no longer strikes
@@ -131,9 +174,9 @@ governing document and lives outside this repository — mirror them there.
 - 2.7 Holding rank > 50, or dropped from both indices (rank = infinity) -> flag EXIT_ORDER. A holding that could not be ranked because its price is missing or stale, or because the scan's own sector/price filter excluded it, is KEPT and reported as not audited (v2.4): a data gap is not an exit signal.
 
 ### Part D — Replacements Loop
-- 2.8 Open slots = target 8-12 names minus survivors.
+- 2.8 Open slots = target up to 10 names (v2.8; was 8-12) minus survivors; never below 0.
 - 2.9 Veto filter (eliminate-only). ITERATE RANKS 1-15 ONLY; unfilled slots stay cash (parked in the liquid or overnight fund, v2.3). Checks:
-  1. Promoter pledging > 20%?
+  1. ~~Promoter pledging > 20%?~~ RETIRED in v2.7: never strikes; shown as information only.
   2. ~~Interest coverage < 2 (non-financials)?~~ RETIRED in v2.6: never strikes.
   3. Price below 50-DMA?
   4. Price > 30% above 20-DMA?

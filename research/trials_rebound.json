@@ -1,0 +1,6 @@
+[
+ {"id": "R1-REBOUND-X3", "test": "R1", "note": "H2 X3, technical veto off for 26 weeks after a RED spell with a >=30% TRI fall from its 52-week high",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "rebound_mode": {"fall_pct": 30, "weeks": 26}}
+]

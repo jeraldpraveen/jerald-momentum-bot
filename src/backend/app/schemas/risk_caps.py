@@ -1,6 +1,6 @@
 """Part D / Step-6 — Risk caps & slot filling (Spec v2.2 §2.8 + §2.10).
 
-Open slots = target 8-12 names minus the holdings you're keeping. Walk the
+Open slots = target up to 10 names (Spec v2.8) minus the holdings you're keeping. Walk the
 Step-5 survivors in strict rank order and add each to NEW_BUY_ORDER unless it
 breaches a concentration cap:
   * max 3 names per sector

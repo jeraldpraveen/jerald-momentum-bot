@@ -26,8 +26,9 @@ function Verdict({ c }: { c: CheckResult }) {
   return <span className={`verdict-tag ${cls}`} title={c.detail}>{c.verdict}</span>;
 }
 
-// Step-4 — Fundamental veto (Part D checks 1/6/7), eliminate-only. Check 2
-// (interest coverage) was retired in Spec v2.6. Every value stays editable so
+// Step-4 — Fundamental veto (Part D checks 6/7), eliminate-only. Check 2
+// (interest coverage) was retired in Spec v2.6; check 1 (pledging) was retired
+// as a strike in Spec v2.7 and is information only. Every value stays editable so
 // you can verify and correct it. Blank = "unverified" -> passes with a flag.
 export function FundamentalPanel({ cycle, onCycleChange }: Props) {
   const step = cycle.steps.part_d_fundamental;
@@ -92,8 +93,10 @@ export function FundamentalPanel({ cycle, onCycleChange }: Props) {
           <b>MC</b> = moneycontrol (charts pledging directly). <b>SCR</b> = screener company page —
           one stop for <i>both</i> manual checks: Cons box (Ctrl+F "pled") and Announcements →
           <i>Important</i> tab. &nbsp;<b>Pledging %</b> — % of promoter shares pledged as loan
-          collateral; &gt; 20% strikes. (Interest coverage was retired as a check in Spec v2.6:
-          backtests showed it struck indebted turnarounds that momentum ranks correctly.)
+          collateral; <i>information only</i> since Spec v2.7 (it never strikes: the honest
+          backtest showed the &gt; 20% veto cost 5.4 points a year and deepened the worst fall).
+          Use your judgement on extreme cases. (Interest coverage was retired as a check in Spec
+          v2.6: backtests showed it struck indebted turnarounds that momentum ranks correctly.)
           &nbsp;<b>Pending action</b> — NSE ASM/GSM surveillance is checked automatically and
           strikes on its own. For the rest, read 90 days of announcements via the SCR link (Strategy
           2.9.6). Strike, citing the filing in Note, for: an open scheme that changes the share

@@ -3,9 +3,11 @@
 Candidates = scanner ranks 1..VETO_RANK_WINDOW that are NOT already held
 (Part D fills open slots with new names; survivors from Part C aren't re-vetoed).
 
-Checks: (1) pledging > 20%, (6) pending structural action, (7) listed < 12
-months. Check (2), interest coverage < 2 for non-financials, was retired in
-Spec v2.6 (config.INTEREST_COVERAGE_VETO); its slot reports "retired".
+Checks: (6) pending structural action, (7) listed < 12 months. Check (2),
+interest coverage < 2 for non-financials, was retired in Spec v2.6
+(config.INTEREST_COVERAGE_VETO); its slot reports "retired". Check (1),
+pledging > 20%, was retired as a strike in Spec v2.7 (config.PLEDGING_VETO):
+an entered figure is shown as information only.
 A strike requires CITED data; anything missing is "unverified" and passes with
 a flag. This filter never ranks, picks, or adds — it only eliminates.
 """
@@ -38,6 +40,12 @@ log = logging.getLogger(__name__)
 
 
 def _check_pledging(a: FundamentalAssessment) -> CheckResult:
+    if not config.PLEDGING_VETO:
+        # Spec v2.7: information only. Never strikes; a blank is not a flag.
+        if a.pledging_pct is None:
+            return CheckResult(verdict=NA, detail="pledging check retired (Spec v2.7) — info only")
+        return CheckResult(verdict=NA, value=a.pledging_pct,
+                           detail=f"pledging {a.pledging_pct}% (info only — check retired, Spec v2.7)")
     if a.pledging_pct is None:
         return CheckResult(verdict=UNVERIFIED, detail="no pledging data cited")
     if a.pledging_pct > config.PLEDGING_MAX_PCT:

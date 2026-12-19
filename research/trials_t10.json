@@ -1,0 +1,5 @@
+[
+ {"id": "HON-H2-X3-T10", "test": "N1", "note": "HON-H2-X3 re-run after Spec v2.8 (TARGET_PORTFOLIO_MAX 12 -> 10), to confirm the baseline",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0}
+]

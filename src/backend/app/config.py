@@ -200,14 +200,19 @@ RANK_EXIT_THRESHOLD = 50         # holding ranked > 50 at Friday close -> exit M
 # --- Part D: veto matrix (Spec v2.2, eliminate-only) ------------------------
 VETO_RANK_WINDOW = 15            # iterate ranks 1-15 ONLY; unfilled slots stay cash
 PLEDGING_MAX_PCT = 20.0          # promoter pledging > 20% -> strike
+# Check 1 RETIRED as a strike in Spec v2.7 (11 Dec 2026): the honest backtest
+# on NSE shareholding filings (2018-2026, research trial P1) showed the > 20%
+# veto cost 5.4 points a year AND deepened the worst fall. False = never
+# strikes and never flags; an entered figure is still shown as information.
+PLEDGING_VETO = False
 MIN_INTEREST_COVERAGE = 2.0      # interest coverage < 2 (non-financials) -> strike
 # Check 2 RETIRED in Spec v2.6 (9 Dec 2026): point-in-time backtests on NSE
 # filings showed it cost 4-6 points a year in both tested periods by striking
 # indebted turnarounds that momentum already ranks correctly (research trials
 # F1, V3). False = never strikes, never flags, and nothing is fetched for it.
 INTEREST_COVERAGE_VETO = False
-TARGET_PORTFOLIO_MIN = 8         # target 8-12 names at ~10% each
-TARGET_PORTFOLIO_MAX = 12
+TARGET_PORTFOLIO_MIN = 8         # warn below 8; target up to 10 names at ~10% each
+TARGET_PORTFOLIO_MAX = 10       # Spec v2.8 (trial N1): ~10 names at 10% each
 MAX_PER_SECTOR = 3
 MAX_MICROCAP = 4
 # Interest coverage is checked for non-financials only (Spec v2.2 check 2).

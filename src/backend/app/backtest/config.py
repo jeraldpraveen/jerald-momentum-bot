@@ -14,6 +14,18 @@ from .. import config as app_config
 # --- paths -----------------------------------------------------------------
 BACKTEST_DIR = app_config.DATA_DIR / "backtest"
 PRICES_DIR = BACKTEST_DIR / "prices"        # per-stock OHLCV, full history
+# Research price source: split/bonus-adjusted NSE bhavcopy closes for every
+# stock that ever traded 2006-2026, delisted ones included (built by
+# research/build_nse_universe.py). Price return only: no dividend adjustment.
+NSE_PRICES_DIR = BACKTEST_DIR / "prices_nse"
+PRICE_SOURCES = ("yfinance", "nse")
+# Structured NSE corporate actions (schemes, demergers, rights) by entity, for
+# the pending-action research veto. Built by research/build_nse_universe.py.
+STRUCTURAL_EVENTS = BACKTEST_DIR / "nse_history" / "structural_events.csv"
+# Promoter pledging per shareholding filing (symbol, quarter, visible date,
+# pledge % of promoter holding, pledge % of total shares), for the pledge
+# research veto. Built by research/build_pledges.py from NSE XBRL.
+PLEDGE_DATA = BACKTEST_DIR / "shareholding" / "pledges.csv"
 UNIVERSES_DIR = BACKTEST_DIR / "universes"  # universe definition CSVs
 RUNS_DIR = BACKTEST_DIR / "runs"            # one JSON per run (config + summary)
 RESULTS_DIR = BACKTEST_DIR / "results"      # equity curves, trades, per-week rows

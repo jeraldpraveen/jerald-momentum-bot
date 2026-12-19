@@ -78,14 +78,25 @@ def test_blank_assessments_are_unverified_and_pass(at_step4, now_ist):
     """Data-safeguard: missing data never strikes — it passes with a flag."""
     out = _run(now_ist=now_ist).steps.part_d_fundamental.output
     for c in out.candidates:
-        assert c.pledging.verdict == "unverified"
+        assert c.pledging.verdict == "n/a"             # retired, Spec v2.7
         assert c.pending_action.verdict == "unverified"
         assert not c.struck                # nothing struck on missing data
         assert c.flags                     # but flagged as unverified
     assert out.struck_count == 0
 
 
-def test_pledging_above_threshold_strikes(at_step4, now_ist):
+def test_pledging_is_info_only_and_never_strikes(at_step4, now_ist):
+    """Spec v2.7: check 1 is retired as a strike. A huge figure is shown, not struck."""
+    out = _run({"ALPHA": FundamentalAssessment(pledging_pct=95.0)},
+               now_ist=now_ist).steps.part_d_fundamental.output
+    alpha = {c.symbol: c for c in out.candidates}["ALPHA"]
+    assert alpha.pledging.verdict == "n/a" and not alpha.struck
+    assert alpha.pledging.value == 95.0 and "info only" in alpha.pledging.detail
+    assert not any("pledging" in f for f in alpha.flags)
+
+
+def test_pledging_above_threshold_strikes(at_step4, monkeypatch, now_ist):
+    monkeypatch.setattr(config, "PLEDGING_VETO", True)
     out = _run({"ALPHA": FundamentalAssessment(pledging_pct=25.0)},
                now_ist=now_ist).steps.part_d_fundamental.output
     alpha = {c.symbol: c for c in out.candidates}["ALPHA"]
@@ -93,7 +104,8 @@ def test_pledging_above_threshold_strikes(at_step4, now_ist):
     assert any("pledging" in s for s in alpha.strikes)
 
 
-def test_pledging_within_threshold_passes(at_step4, now_ist):
+def test_pledging_within_threshold_passes(at_step4, monkeypatch, now_ist):
+    monkeypatch.setattr(config, "PLEDGING_VETO", True)
     out = _run({"ALPHA": FundamentalAssessment(pledging_pct=5.0)},
                now_ist=now_ist).steps.part_d_fundamental.output
     alpha = {c.symbol: c for c in out.candidates}["ALPHA"]

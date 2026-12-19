@@ -274,7 +274,25 @@ def _fib_retracement(df: pd.DataFrame | None, window: int = 126) -> float:
     return float((hi - c[-1]) / (hi - lo))
 
 
-def run_backtest(
+def run_backtest(*, price_source: str = "yfinance", **kw) -> dict:
+    """Simulate the strategy week by week. Returns a result dict (JSON-ready).
+
+    `price_source="nse"` reads stock bars from the NSE bhavcopy store
+    (survivorship-free research data) instead of the yfinance cache.
+    """
+    if price_source not in bt_config.PRICE_SOURCES:
+        raise BacktestError(f"Unknown price_source {price_source!r}; "
+                            f"use one of {bt_config.PRICE_SOURCES}.")
+    price_store.set_source(bt_config.NSE_PRICES_DIR if price_source == "nse" else None)
+    try:
+        result = _run_backtest(**kw)
+    finally:
+        price_store.set_source(None)
+    result["config"]["price_source"] = price_source
+    return result
+
+
+def _run_backtest(
     *,
     universe_id: str,
     index_id: str = app_config.DEFAULT_INDEX_ID,
@@ -312,9 +330,69 @@ def run_backtest(
     fibonacci: dict | None = None,
     reentry: dict | None = None,
     fundamental_filter: dict | None = None,
+    delist_after_days: int | None = None,
+    delist_loss_pct: float = 0.0,
+    shared_unknown_sector: bool = False,
+    pending_action_veto: dict | None = None,
+    pledge_veto: dict | None = None,
+    cash_tiers: list | None = None,
+    rebound_mode: dict | None = None,
+    contribution: dict | None = None,
     progress=None,
 ) -> dict:
-    """Simulate the strategy week by week. Returns a result dict (JSON-ready)."""
+    # Research: idle cash earns by tiers instead of one flat yield, e.g. a
+    # home-loan overdraft (interest saved: tax-free, up to the loan balance)
+    # and a taxed liquid fund above it. Each tier: {"upto": rupees of cash
+    # covered by this and earlier tiers (None = no limit), "pct", "taxed"}.
+    tiers = None
+    if cash_tiers is not None:
+        tiers, prev = [], 0.0
+        for t in cash_tiers:
+            upto = t.get("upto")
+            if upto is not None and float(upto) <= prev:
+                raise BacktestError("cash_tiers 'upto' must increase.")
+            tiers.append((None if upto is None else float(upto),
+                          (1 + float(t["pct"]) / 100) ** (1 / metrics_mod.WEEKS_PER_YEAR) - 1,
+                          bool(t.get("taxed", True))))
+            if upto is None:
+                break
+            prev = float(upto)
+    # Research: "rebound mode". When the regime turns GREEN after a RED spell in
+    # which the benchmark fell at least fall_pct from its 52-week high (checked
+    # each RED Friday, point-in-time), the technical veto is switched off for
+    # `weeks` Fridays counted from that first GREEN week, then back on.
+    if rebound_mode is not None:
+        if float(rebound_mode.get("fall_pct", 0)) <= 0 or int(rebound_mode.get("weeks", 0)) < 1:
+            raise BacktestError("rebound_mode needs fall_pct > 0 and weeks >= 1.")
+    # Research: monthly contributions ("SIP"). `amount` rupees land in cash on
+    # the first Friday of every calendar month after the start, before that
+    # week's decisions, so new buys (10% of equity) are sized on the larger
+    # total. `topup` says what else the new money does, in the first GREEN
+    # week on or after the deposit, after the week's ranked buys:
+    #   none   - nothing (as the live system: money waits for open slots)
+    #   below  - top up every holding worth < band x target back to target
+    #   ranked - as below, only holdings ranked <= rank_max this week
+    #   reset  - as below, and also trim holdings worth > target / band
+    # A topped-up stop is max(old stop, new average cost x stop_multiplier).
+    # Returns are then time-weighted (unit NAV) and money-weighted (XIRR).
+    SIP_MODES = {"none", "below", "ranked", "reset"}
+    if contribution is not None:
+        if float(contribution.get("amount", 0)) <= 0:
+            raise BacktestError("contribution needs amount > 0.")
+        if contribution.get("topup", "none") not in SIP_MODES:
+            raise BacktestError(f"contribution topup must be one of {sorted(SIP_MODES)}.")
+        if not 0 < float(contribution.get("band", 0.9)) <= 1:
+            raise BacktestError("contribution band must be in (0, 1].")
+        if contribution.get("topup") == "ranked" and int(contribution.get("rank_max", 0)) < 1:
+            raise BacktestError("contribution topup 'ranked' needs rank_max >= 1.")
+    sip_units = 1.0                    # NAV starts at starting_capital
+    sip_flows: list[tuple[dt.date, float]] = []
+    sip_pending = False
+    sip_topups = sip_trims = 0
+    sip_cash_frac: list[float] = []
+    rb_worst, rb_until, rb_prev = 0.0, -1, None
+    rb_triggers: list[dict] = []
+    rb_weeks_off = 0
     fund_pit = None
     if fundamental_filter is not None:
         if not fundamental_filter or not set(fundamental_filter) <= set(fpit.FILTER_KEYS):
@@ -363,6 +441,51 @@ def run_backtest(
     members = universe.load(universe_id)
     if not members:
         raise BacktestError(f"Universe {universe_id!r} is empty.")
+    # Point-in-time membership (survivorship-free universes): each week only
+    # that week's members are ranked; holdings that leave are exited as
+    # "dropped", exactly as the live audit treats a name leaving its index.
+    schedule = universe.load_membership(universe_id)
+    if delist_after_days is not None and delist_after_days < 1:
+        raise BacktestError("delist_after_days must be at least 1 (or None).")
+    if not 0 <= delist_loss_pct <= 100:
+        raise BacktestError("delist_loss_pct must be between 0 and 100.")
+    delisted_n = 0
+    pledges: dict[str, list[tuple[dt.date, float | None]]] = {}
+    pledge_struck = pledge_known = pledge_unknown = 0
+    if pledge_veto is not None:
+        # Research veto (Strategy 2.9 check 1): strike a buy whose latest
+        # shareholding filing VISIBLE before this Friday shows promoter
+        # pledging above max_pct. No filing / no number -> unknown -> passes.
+        p_max = float(pledge_veto.get("max_pct", -1))
+        p_basis = pledge_veto.get("basis", "promoter")
+        if not 0 <= p_max <= 100 or p_basis not in ("promoter", "total"):
+            raise BacktestError("pledge_veto needs 0 <= max_pct <= 100 and basis promoter|total.")
+        if not bt_config.PLEDGE_DATA.exists():
+            raise BacktestError("No pledge data file; run research/build_pledges.py.")
+        pdf = pd.read_csv(bt_config.PLEDGE_DATA, dtype={"symbol": str})
+        col = "pledge_pct_promoter" if p_basis == "promoter" else "pledge_pct_total"
+        for r in pdf.sort_values("visible").itertuples():
+            v = getattr(r, col)
+            pledges.setdefault(str(r.symbol).upper(), []).append(
+                (dt.date.fromisoformat(str(r.visible)[:10]), None if pd.isna(v) else float(v)))
+    pending_events: dict[str, list[tuple[dt.date, str]]] = {}
+    pending_struck = 0
+    if pending_action_veto is not None:
+        # Research veto (Strategy 2.9.6 rules 1 and 4, structured part only):
+        # strike a buy whose stock has a scheme / demerger / rights ex-date in
+        # the next `window_days`. NSE's list has no announcement dates, so the
+        # window stands in for "announced but not finished".
+        window = int(pending_action_veto.get("window_days", 0))
+        kinds = set(pending_action_veto.get("kinds", ["scheme", "rights"]))
+        if window < 1:
+            raise BacktestError("pending_action_veto needs window_days >= 1.")
+        if not bt_config.STRUCTURAL_EVENTS.exists():
+            raise BacktestError("No structural-events file; run build_nse_universe.py.")
+        ev = pd.read_csv(bt_config.STRUCTURAL_EVENTS, dtype={"symbol": str})
+        for r in ev.itertuples():
+            if r.kind in kinds:
+                pending_events.setdefault(str(r.symbol).upper(), []).append(
+                    (dt.date.fromisoformat(r.ex_date), r.kind))
 
     index_opt = app_config.get_index_option(index_id)
     filt = app_config.get_filter_option(filter_id)
@@ -440,8 +563,15 @@ def run_backtest(
         iw = index_weekly["close"]
         index_wk = (iw.index.values.astype("datetime64[D]"), iw.to_numpy(dtype=float))
     sector_of = {m.symbol: m.sector for m in members}
+    if shared_unknown_sector:
+        # Sensitivity: names with no known sector share ONE bucket for the cap.
+        sector_of = {s: ("UNKNOWN" if sec.startswith("UNK-") else sec)
+                     for s, sec in sector_of.items()}
+        members = [universe.UniverseMember(m.symbol, sector_of[m.symbol], m.sleeve)
+                   for m in members]
     sleeve_of = {m.symbol: m.sleeve for m in members}
     micro = universe.microcap_symbols(members)
+    week_members, week_tickers = members, tickers
 
     trimmed: set[str] = set()          # red_action='half': names cut to half this RED spell
     # reentry research knob: anchor = the entry fill of a name's last RANKED buy;
@@ -451,6 +581,7 @@ def run_backtest(
     reentered: set[str] = set()        # held as a re-entry: no rank exit, stop only
     n_trades_seen = 0
     weekly_cash_yield = (1 + cash_yield_pct / 100) ** (1 / metrics_mod.WEEKS_PER_YEAR) - 1
+    cash_tier_free = 0.0
     pf = Portfolio(cash=starting_capital, costs=costs,
                    tax=tax_mod.TaxLedger() if apply_tax else None)
     mark_prices: dict[str, float] = {}
@@ -468,11 +599,56 @@ def run_backtest(
         if progress and i % 10 == 0:
             progress(i, len(fridays), friday)
 
+        if contribution is not None and i > 0 and friday.month != fridays[i - 1].month:
+            amt = float(contribution["amount"])
+            nav = equity_rows[-1]["equity"] / sip_units      # marked at this Friday
+            sip_units += amt / nav
+            pf.cash += amt
+            sip_flows.append((friday, amt))
+            sip_pending = True
+
         # --- Friday close: decide -----------------------------------------
         weekly_slice = index_weekly[index_weekly.index.date <= friday]
         regime, line_label, line_value = strategy.decide_regime(weekly_slice, filt)
+        if rebound_mode is not None:
+            if regime == strategy.RED:
+                win = bench_daily.loc[pd.Timestamp(friday - dt.timedelta(days=365)):
+                                      pd.Timestamp(friday)]
+                if len(win):
+                    rb_worst = min(rb_worst, float(win.iloc[-1]) / float(win.max()) - 1)
+            elif rb_prev == strategy.RED:
+                if rb_worst <= -float(rebound_mode["fall_pct"]) / 100:
+                    rb_until = i + int(rebound_mode["weeks"])
+                    rb_triggers.append({"date": friday.isoformat(),
+                                        "spell_fall_pct": round(rb_worst * 100, 1)})
+                rb_worst = 0.0
+            rb_prev = regime
 
-        prices = price_store.get_many(tickers, as_of=friday)
+        if schedule is not None:
+            active = universe.active_on(schedule, friday)
+            week_members = [m for m in members if m.symbol in active]
+            week_tickers = sorted({m.ticker for m in week_members}
+                                  | {f"{s}.NS" for s in pf.symbols()})
+            micro = {s for s, sl in active.items() if sl == "MICROCAP250"}
+            sleeve_of.update(active)
+
+        delisted: list[str] = []
+        if delist_after_days is not None:
+            # A holding with no bar for `delist_after_days` is gone (delisted,
+            # suspended, merged away): close it at its last close less the
+            # declared haircut, so its capital is not frozen forever.
+            for s in pf.symbols():
+                d = price_store.get(f"{s}.NS", as_of=friday)
+                if d is None or (friday - d.index[-1].date()).days > delist_after_days:
+                    last = float(d["close"].iloc[-1]) if d is not None else 0.0
+                    px = max(0.0, last * (1 - delist_loss_pct / 100))
+                    t = pf.sell(s, px, friday, reason="delisted", fill_price=px)
+                    if t:
+                        traded_value += t.value
+                        delisted.append(s)
+                        delisted_n += 1
+
+        prices = price_store.get_many(week_tickers, as_of=friday)
         closes = {t[:-3]: float(df["close"].iloc[-1]) for t, df in prices.items()}
 
         exits: list[str] = []
@@ -496,7 +672,7 @@ def run_backtest(
             red_exits = set(exits)
         else:
             candidates = strategy.build_candidates(
-                [(m.ticker, m.sector, m.symbol) for m in members], prices, compiled,
+                [(m.ticker, m.sector, m.symbol) for m in week_members], prices, compiled,
                 ScannerFilters(as_of=friday),      # so stale prices are caught here too
             )
             if ranking is not None:
@@ -531,7 +707,10 @@ def run_backtest(
                     if c.rank is not None and c.rank <= veto_rank_window
                     and c.symbol not in keep and c.symbol not in exits
                 ]
-            if apply_technical_veto:
+            veto_now = apply_technical_veto and i >= rb_until
+            if apply_technical_veto and not veto_now:
+                rb_weeks_off += 1
+            if veto_now:
                 survivors = [r for r in strategy.evaluate_technical(
                                  shortlist, prices, **(technical_overrides or {}))
                              if not r.struck]
@@ -582,6 +761,34 @@ def run_backtest(
                         entry_filtered.append(r.symbol)
                 survivors = kept_s
 
+            if pledge_veto is not None:
+                kept_pl = []
+                for r in survivors:
+                    seen_p = [v for d, v in pledges.get(r.symbol.split("_D")[0], []) if d < friday]
+                    v = seen_p[-1] if seen_p else None
+                    if v is None:
+                        pledge_unknown += 1
+                        kept_pl.append(r)
+                        continue
+                    pledge_known += 1
+                    if v > p_max:
+                        pledge_struck += 1
+                        entry_filtered.append(r.symbol)
+                    else:
+                        kept_pl.append(r)
+                survivors = kept_pl
+
+            if pending_events:
+                horizon = friday + dt.timedelta(days=window)
+                kept_p = []
+                for r in survivors:
+                    if any(friday < d <= horizon for d, _ in pending_events.get(r.symbol, [])):
+                        pending_struck += 1
+                        entry_filtered.append(r.symbol)
+                    else:
+                        kept_p.append(r)
+                survivors = kept_p
+
             remaining = [strategy.Position(s, sector_of.get(s, ""), sleeve_of.get(s, ""))
                          for s in keep]
             caps = strategy.apply_caps(
@@ -607,7 +814,7 @@ def run_backtest(
         # --- Monday open: execute -----------------------------------------
         monday = _next_session(index_days, friday)
         if monday is not None:
-            full = {t: price_store.get(t, as_of=monday) for t in tickers}
+            full = {t: price_store.get(t, as_of=monday) for t in week_tickers}
             opens = {t[:-3]: _open_price(df, monday) for t, df in full.items()}
 
             alt_open = _open_price(price_store.get(alt_ticker, as_of=monday), monday)                 if alt_ticker else None
@@ -690,6 +897,47 @@ def run_backtest(
                             pending.pop(b.symbol, None)
                             reentered.discard(b.symbol)
 
+                if contribution is not None and sip_pending:
+                    sip_pending = False
+                    mode = contribution.get("topup", "none")
+                    band = float(contribution.get("band", 0.9))
+                    rank_of = {c.symbol: c.rank for c in candidates if c.rank is not None}
+                    order = sorted(pf.symbols(),
+                                   key=lambda s: (rank_of.get(s) is None, rank_of.get(s, 0), s))
+                    if mode == "reset":
+                        for sym in order:
+                            px = opens.get(sym)
+                            if px is None:
+                                continue
+                            val = pf.holdings[sym].qty * px
+                            if val > budget_each / band:
+                                t = pf.trim(sym, (val - budget_each) / val, px, monday,
+                                            reason="sip_trim")
+                                if t:
+                                    traded_value += t.value
+                                    sip_trims += 1
+                    if mode != "none":
+                        for sym in order:
+                            px = opens.get(sym)
+                            if px is None or sym not in pf.holdings:
+                                continue
+                            if mode == "ranked" and not (
+                                    sym in rank_of and rank_of[sym] <= int(contribution["rank_max"])):
+                                continue
+                            h = pf.holdings[sym]
+                            need = budget_each - h.qty * px
+                            if h.qty * px >= band * budget_each or need <= px or pf.cash <= px:
+                                continue
+                            old_stop = h.stop_price
+                            t = pf.buy(sym, px, min(need, pf.cash), monday,
+                                       stop_multiplier=stop_multiplier,
+                                       sector=sector_of.get(sym, ""),
+                                       sleeve=sleeve_of.get(sym, ""), reason="sip_topup")
+                            if t:
+                                traded_value += t.value
+                                sip_topups += 1
+                                h.stop_price = max(old_stop, h.stop_price)
+
         # --- through the week: stops --------------------------------------
         next_friday = fridays[i + 1]
         reentries: list[str] = []
@@ -756,7 +1004,24 @@ def run_backtest(
         mark_date = next_friday
 
         # --- interest on idle cash (the liquid-fund parking of Spec v2.3) --
-        if weekly_cash_yield and pf.cash > 0:
+        if tiers is not None and pf.cash > 0:
+            left, lo, taxed_int, free_int = pf.cash, 0.0, 0.0, 0.0
+            for upto, wy, taxed in tiers:
+                part = left if upto is None else min(left, upto - lo)
+                if taxed:
+                    taxed_int += part * wy
+                else:
+                    free_int += part * wy
+                left -= part
+                if upto is not None:
+                    lo = upto
+                if left <= 0:
+                    break
+            pf.cash += taxed_int + free_int
+            cash_tier_free += free_int
+            if pf.tax is not None and taxed_int:
+                pf.cash -= pf.tax.cash_income(mark_date, taxed_int)
+        elif weekly_cash_yield and pf.cash > 0:
             interest = pf.cash * weekly_cash_yield
             pf.cash += interest
             if pf.tax is not None:
@@ -764,13 +1029,17 @@ def run_backtest(
 
         mark_prices = {
             t[:-3]: float(df["close"].iloc[-1])
-            for t, df in price_store.get_many(tickers, as_of=mark_date).items()
+            for t, df in price_store.get_many(
+                tickers if schedule is None else [f"{s}.NS" for s in pf.symbols()],
+                as_of=mark_date).items()
         }
         if alt_ticker:                       # value the parking asset as well
             alt_df = price_store.get(alt_ticker, as_of=mark_date)
             if alt_df is not None and not alt_df.empty:
                 mark_prices[alt_ticker] = float(alt_df["close"].iloc[-1])
         eq = pf.equity(mark_prices)
+        if contribution is not None and eq > 0:
+            sip_cash_frac.append(pf.cash / eq)
         equity_rows.append({"date": mark_date.isoformat(), "equity": round(eq, 2),
                             "cash": round(pf.cash, 2), "positions": len(pf.holdings),
                             "regime": regime,
@@ -787,11 +1056,12 @@ def run_backtest(
             "entry_filtered": entry_filtered,
             "reentries": reentries,
             "stops_hit": stop_hits["symbols"],
+            "delisted": delisted,
             "held": pf.symbols(), "equity": round(eq, 2),
             "eligible": sum(1 for c in candidates if c.eligible),
         })
 
-    return _assemble(
+    out = _assemble(
         pf, equity_rows, weekly_log, exposure, traded_value,
         bench_opt=bench_opt, bench_window=bench_weekly,
         mark_prices=mark_prices, mark_date=mark_date,
@@ -810,6 +1080,101 @@ def run_backtest(
         position_weight_pct=position_weight_pct, stop_multiplier=stop_multiplier,
         cost_bps=cost_bps, slippage_bps=slippage_bps, members=members,
     )
+    out["config"]["point_in_time_universe"] = schedule is not None
+    out["config"]["delist_after_days"] = delist_after_days
+    out["config"]["delist_loss_pct"] = delist_loss_pct
+    out["config"]["delisted_exits"] = delisted_n
+    out["config"]["shared_unknown_sector"] = shared_unknown_sector
+    out["config"]["pending_action_veto"] = pending_action_veto
+    out["config"]["pending_action_struck"] = pending_struck
+    out["config"]["pledge_veto"] = pledge_veto
+    out["config"]["cash_tiers"] = cash_tiers
+    out["config"]["cash_tax_free_income"] = round(cash_tier_free, 2)
+    out["config"]["rebound_mode"] = rebound_mode
+    out["config"]["rebound_triggers"] = rb_triggers
+    out["config"]["rebound_weeks_veto_off"] = rb_weeks_off
+    if contribution is not None:
+        _sip_block(out, pf, equity_rows, sip_units, sip_flows, exposure, contribution,
+                   starting_capital=starting_capital, start=fridays[0],
+                   mark_prices=mark_prices, mark_date=mark_date, bench_weekly=bench_weekly,
+                   topups=sip_topups, trims=sip_trims, cash_frac=sip_cash_frac)
+    out["config"]["pledge_checks"] = {"struck": pledge_struck, "known": pledge_known,
+                                      "unknown": pledge_unknown}
+    if schedule is not None:
+        out["limitations"] = [c for c in out.get("limitations", [])
+                          if not c.startswith("Fixed universe")] + [
+            "Point-in-time universe: each week trades only that period's members "
+            "(delisted names included), so survivorship bias is removed."]
+    return out
+
+
+def _sip_block(out, pf, equity_rows, units, flows, exposure, contribution, *,
+               starting_capital, start, mark_prices, mark_date, bench_weekly,
+               topups, trims, cash_frac) -> None:
+    """Contribution runs: rupee equity mixes deposits with returns, so the
+    headline metrics are recomputed on a unit NAV (time-weighted, comparable to
+    a no-deposit run) and the money-weighted return (XIRR) is reported, before
+    and after the exit tax on what is still held. The benchmark gets the same
+    deposits on the same dates, with its own exit tax."""
+    # NAV per row: units change only at deposits, which land after a row is marked.
+    dep = {d.isoformat(): a for d, a in flows}
+    nav_vals, u = [], 1.0
+    for r in equity_rows:
+        nav = r["equity"] / u
+        r["nav"] = round(nav, 4)
+        nav_vals.append(nav)
+        a = dep.get(r["date"])
+        if a:
+            u += a / nav
+    curve = pd.Series(nav_vals, index=pd.to_datetime([r["date"] for r in equity_rows]))
+    out["metrics"] = metrics_mod.compute(curve, exposure).as_dict()
+
+    end_eq = float(equity_rows[-1]["equity"])
+    exit_tax = pf.liquidation_tax(mark_prices, mark_date)
+    cash_flows = [(start, -starting_capital)] + [(d, -a) for d, a in flows]
+    invested = starting_capital + sum(a for _, a in flows)
+    rupees = pd.Series([r["equity"] for r in equity_rows])
+
+    bw = bench_weekly.copy()
+    bw.index = pd.to_datetime(bw.index)
+    lots, b_units = [], 0.0
+    for d, a in [(start, starting_capital)] + flows:
+        px = bw.asof(pd.Timestamp(d))
+        px = float(bw.iloc[0] if pd.isna(px) else px)
+        lots.append((d, a, a / px))
+    b_last = float(bw.iloc[-1])
+    b_end = sum(q for _, _, q in lots) * b_last
+    ledger = tax_mod.TaxLedger()
+    b_tax = sum(ledger.realise(mark_date, q * b_last - a, (mark_date - d).days)
+                for d, a, q in lots)
+
+    out["config"]["contribution"] = {
+        **contribution,
+        "deposits": len(flows), "invested": round(invested, 2),
+        "end_equity": round(end_eq, 2), "exit_tax": round(exit_tax, 2),
+        "end_after_exit": round(end_eq - exit_tax, 2),
+        "xirr_pct": round(metrics_mod.xirr_pct(cash_flows + [(mark_date, end_eq)]), 2),
+        "xirr_after_exit_pct": round(
+            metrics_mod.xirr_pct(cash_flows + [(mark_date, end_eq - exit_tax)]), 2),
+        "rupee_max_drawdown_pct": round(float((rupees / rupees.cummax() - 1).min()) * 100, 2),
+        "avg_cash_pct": round(100 * sum(cash_frac) / len(cash_frac), 2) if cash_frac else 0.0,
+        "topup_buys": topups, "reset_trims": trims,
+        "benchmark": {
+            "end_value": round(b_end, 2), "exit_tax": round(b_tax, 2),
+            "xirr_pct": round(metrics_mod.xirr_pct(cash_flows + [(mark_date, b_end)]), 2),
+            "xirr_after_exit_pct": round(
+                metrics_mod.xirr_pct(cash_flows + [(mark_date, b_end - b_tax)]), 2),
+        },
+    }
+    if isinstance(out.get("tax"), dict) and out["tax"].get("enabled"):
+        for side in ("strategy", "benchmark"):
+            out["tax"][side]["cagr_after_exit_pct"] = None   # see contribution XIRR
+    out["limitations"] = out.get("limitations", []) + [
+        f"MONTHLY CONTRIBUTION ({contribution}): Rs {float(contribution['amount']):,.0f} is "
+        "added on the first Friday of each month. Headline metrics use a unit NAV "
+        "(time-weighted); see config.contribution for XIRR. A top-up merges into the "
+        "holding, so its tax holding period is counted from the first buy. A research "
+        "rule, not part of the live strategy."]
 
 
 RENKO_KINDS = {"pct", "atr"}

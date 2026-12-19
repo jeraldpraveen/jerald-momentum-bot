@@ -160,7 +160,7 @@ def test_a_green_week_through_every_step(world):
     caps = ran["steps"]["part_d_risk_caps"]["output"]
     assert [k["symbol"] for k in caps["kept"]] == ["AAA", "BBB"]
     assert [b["symbol"] for b in caps["buys"]] == tech["survivors"]
-    assert caps["open_slots"] == 10
+    assert caps["open_slots"] == 8          # up to 10 names (Spec v2.8) minus 2 kept
     assert adv["current_step"] == "part_e_journal"
 
     # Step 7 — journal: nothing is written until the step is advanced

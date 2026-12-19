@@ -55,6 +55,26 @@ def cagr_pct(start: float, end: float, periods: int) -> float:
     return ((end / start) ** (1 / years) - 1) * 100
 
 
+def xirr_pct(flows: list) -> float:
+    """Money-weighted annual return of dated cash flows (date, amount):
+    money in is negative, the final value positive. Bisection on NPV."""
+    if not flows or flows[-1][1] <= 0:
+        return -100.0
+    t0 = flows[0][0]
+
+    def npv(r: float) -> float:
+        return sum(v / (1 + r) ** ((d - t0).days / 365.25) for d, v in flows)
+
+    lo, hi = -0.9999, 10.0
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if npv(mid) > 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2 * 100
+
+
 def compute(equity: pd.Series, exposure: list[bool] | None = None,
             risk_free_pct: float = 0.0) -> Metrics:
     """Metrics for a weekly equity series indexed by week-end date."""

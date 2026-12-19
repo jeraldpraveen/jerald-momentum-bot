@@ -377,7 +377,7 @@ def test_skipping_a_capped_name_does_not_reach_past_the_candidate_list():
     """A skipped candidate leaves its slot EMPTY — the loop never substitutes."""
     held = [Position(f"H{i}", "Auto") for i in range(3)]              # Auto already full
     res = apply_caps(_names(("A", 1, "Auto"), ("B", 2, "Auto")), held, set())
-    assert res.buys == [] and res.unfilled_slots == 9
+    assert res.buys == [] and res.unfilled_slots == 7      # up to 10 (v2.8) minus 3 held
 
 
 # Regression test. Before the fix — FIXED CAVEAT: the sector cap compares sector LABELS
@@ -392,13 +392,12 @@ def test_the_sector_cap_binds_across_differently_spelled_sector_labels():
     assert res.buys == []
 
 
-def test_twelve_slots_at_ten_percent_is_more_than_the_capital():
-    """KNOWN TENSION in the Rulebook, pinned: the target is 8-12 names and each
-    is sized at ~10%, so a full buy list asks for 120% of the portfolio. The
-    Monday plan resolves it by funding in rank order and deferring the rest."""
+def test_ten_slots_at_ten_percent_fill_exactly_the_capital():
+    """Spec v2.8: up to 10 names at ~10% each, so a full buy list asks for
+    100% of the portfolio (the old 8-12 target asked for 120%)."""
     res = apply_caps(_names(*[(f"N{i}", i + 1, f"S{i}") for i in range(15)]), [], set())
-    assert len(res.buys) == config.TARGET_PORTFOLIO_MAX == 12
-    assert sum(b.weight_pct for b in res.buys) == pytest.approx(120.0)
+    assert len(res.buys) == config.TARGET_PORTFOLIO_MAX == 10
+    assert sum(b.weight_pct for b in res.buys) == pytest.approx(100.0)
 
 
 # --- technical veto ----------------------------------------------------------------

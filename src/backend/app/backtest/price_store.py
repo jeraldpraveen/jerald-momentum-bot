@@ -34,6 +34,20 @@ _MEMO: dict[str, pd.DataFrame] = {}
 _DAYS: dict[str, tuple[pd.DataFrame, np.ndarray]] = {}
 
 
+# Where stock bars are read from. None = the yfinance cache (PRICES_DIR); a
+# research run on NSE bhavcopy data points this at NSE_PRICES_DIR. Index
+# tickers ("^...") always come from the yfinance cache.
+_SOURCE_DIR = None
+
+
+def set_source(path) -> None:
+    """Read stock bars from `path` (None = the default yfinance cache)."""
+    global _SOURCE_DIR
+    if path != _SOURCE_DIR:
+        _SOURCE_DIR = path
+        clear_memo()
+
+
 def clear_memo() -> None:
     """Drop the in-memory cache (after a refresh, or between tests)."""
     _MEMO.clear()
@@ -41,6 +55,8 @@ def clear_memo() -> None:
 
 
 def _path(ticker: str):
+    if _SOURCE_DIR is not None and not ticker.startswith("^"):
+        return _SOURCE_DIR / f"{ticker}.parquet"
     return bt_config.PRICES_DIR / f"{ticker}.parquet"
 
 

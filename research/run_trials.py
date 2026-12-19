@@ -31,7 +31,7 @@ DEFAULTS = dict(
     slippage_bps=BASE["slippage_bps"], cash_yield_pct=BASE["cash_yield_pct"],
     benchmark_id=BASE["benchmark_id"], apply_tax=BASE["apply_tax"],
 )
-META = ("id", "test", "note", "tax_rules")
+META = ("id", "test", "note", "tax_rules", "config_overrides")
 
 
 def run(trial: dict) -> dict:
@@ -44,6 +44,12 @@ def run(trial: dict) -> dict:
         # worker goes on to run other trials.
         rules = tax_mod.TaxRules(**trial["tax_rules"])
         tax_mod.TaxLedger = lambda: real_ledger(rules=rules)
+    # Research: override live config values (e.g. the portfolio caps) for THIS
+    # run only; restored below, because a pool worker goes on to other trials.
+    from app import config as app_config
+    saved = {k: getattr(app_config, k) for k in trial.get("config_overrides", {})}
+    for k, v in trial.get("config_overrides", {}).items():
+        setattr(app_config, k, v)
     kw = {**DEFAULTS, **{k: v for k, v in trial.items() if k not in META}}
     kw["start"] = dt.date.fromisoformat(kw["start"])
     kw["end"] = dt.date.fromisoformat(kw["end"])
@@ -52,6 +58,8 @@ def run(trial: dict) -> dict:
         r = engine.run_backtest(**kw)
     finally:
         tax_mod.TaxLedger = real_ledger
+        for k, v in saved.items():
+            setattr(app_config, k, v)
     m, ts = r["metrics"], r["trade_stats"]
     curve = {x["date"]: x["equity"] for x in r["equity_curve"]}
     year_end = {}
@@ -69,8 +77,19 @@ def run(trial: dict) -> dict:
         "ran_at": dt.datetime.now().isoformat(timespec="seconds"),
         "secs": round(time.time() - t),
         **({"reentry_stats": _reentry_stats(r["trades"])} if kw.get("reentry") is not None else {}),
+        **{k: r["config"][k] for k in ("price_source", "point_in_time_universe",
+                                        "delisted_exits", "pending_action_struck")
+           if r["config"].get(k) not in (None, False, 0, "yfinance")},
+        **({"pledge_checks": r["config"]["pledge_checks"]}
+           if kw.get("pledge_veto") is not None else {}),
         **({"fundamental_checks": r["config"]["fundamental_checks"]}
            if kw.get("fundamental_filter") is not None else {}),
+        **({"rebound_triggers": r["config"]["rebound_triggers"],
+            "rebound_weeks_veto_off": r["config"]["rebound_weeks_veto_off"]}
+           if kw.get("rebound_mode") is not None else {}),
+        **({"contribution": r["config"]["contribution"],
+            "nav_year_end": {x["date"][:4]: x["nav"] for x in r["equity_curve"]}}
+           if kw.get("contribution") is not None else {}),
     }
 
 

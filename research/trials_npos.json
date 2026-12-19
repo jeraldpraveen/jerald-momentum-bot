@@ -1,0 +1,14 @@
+[
+ {"id": "N1-8-X3", "test": "N1", "note": "H2 X3, ~8 names (12.5% each)",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "position_weight_pct": 12.5},
+ {"id": "N1-12-X3", "test": "N1", "note": "H2 X3, ~12 names (8.33% each)",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "position_weight_pct": 8.3333},
+ {"id": "N1-15-X3", "test": "N1", "note": "H2 X3, ~15 names (6.67% each)",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "position_weight_pct": 6.6667}
+]

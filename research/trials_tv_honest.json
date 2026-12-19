@@ -1,0 +1,14 @@
+[
+ {"id": "T1-TV-OFF-X3", "test": "T1", "note": "H2 X3, technical veto OFF",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "apply_technical_veto": false},
+ {"id": "T1-TV-50-X3", "test": "T1", "note": "H2 X3, technical veto keeps only the 50-DMA strike",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "technical_overrides": {"max_rsi": 1000, "max_extension_pct": 1000000}},
+ {"id": "T1-PLAIN-X3", "test": "T1", "note": "H2 X3, plain: no technical veto, no sector/microcap caps, fill from ranks 1-15",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0,
+  "apply_technical_veto": false, "config_overrides": {"MAX_PER_SECTOR": 99, "MAX_MICROCAP": 99}}
+]

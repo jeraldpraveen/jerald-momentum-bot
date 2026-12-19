@@ -42,6 +42,29 @@ src/backend/app/data/backtest/panels/
 # Kept out of git for size only — back the folder up off this PC instead.
 # The small filing indexes (nse_index_*.json) stay versioned.
 src/backend/app/data/backtest/fundamentals/raw/*.json.gz
+# NSE daily bhavcopies + corporate actions (2006-2026, collected Dec 2026):
+# ~400 MB, re-collectable only over many gentle hours. Back up off this PC.
+src/backend/app/data/backtest/nse_history/raw/
+# Derived from raw/ by research/build_nse_universe.py (~2 min): ~400 MB, regenerable.
+src/backend/app/data/backtest/nse_history/daily.parquet
+src/backend/app/data/backtest/prices_nse/
+# NSE shareholding-pattern lists + XBRL (pledging test, collected Dec 2026):
+# re-collectable only over many gentle hours. Back up off this PC.
+src/backend/app/data/backtest/shareholding/raw/
+# Data DERIVED from the NSE collections above (build_nse_universe.py,
+# build_pledges.py, build_pledge_items.py): the honest point-in-time universes
+# and their membership, structural events, pledge tables and build reports.
+# Regenerable in minutes, but ONLY while raw/ exists — back up raw/ off this PC.
+src/backend/app/data/backtest/nse_history/
+src/backend/app/data/backtest/shareholding/
+src/backend/app/data/backtest/universes/nse_dyn*.csv
+research/pledge_items.json
+research/pledge_targets.csv
+research/pledge_target_weeks.csv
+# Console output of research runs. The research RECORD is trial_log.jsonl
+# (tracked); the declarations trials_*.json stay tracked too.
+research/*.out
+research/*.log
 # Early collector test files, superseded by the full run.
 src/backend/app/data/backtest/fundamentals/raw/*pilot*
 

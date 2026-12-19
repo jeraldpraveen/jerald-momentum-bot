@@ -1,0 +1,8 @@
+[
+ {"id": "L1-LC100-X3", "test": "L1", "note": "X3, same rules as HON-H2-X3, large-cap universe ranks 1-100 (point-in-time)",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn_lc100", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0},
+ {"id": "L1-LC200-X3", "test": "L1", "note": "X3, same rules as HON-H2-X3, large+mid universe ranks 1-200 (point-in-time)",
+  "start": "2007-02-02", "end": "2026-07-17", "universe_id": "nse_dyn_lc200", "price_source": "nse",
+  "delist_after_days": 10, "delist_loss_pct": 0.0, "red_action": "tighten", "red_tighten_pct": 10.0}
+]
