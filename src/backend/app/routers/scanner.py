@@ -11,6 +11,7 @@ from ..schemas.scanner import (
     FormulaValidateRequest,
     FormulaValidateResponse,
     FrozenFormulaOut,
+    PartBAdvanceRequest,
     PartBRunRequest,
     UniverseOptionOut,
 )
@@ -60,5 +61,8 @@ def run_part_b(body: PartBRunRequest | None = None) -> Cycle:
 
 
 @router.post("/cycles/current/steps/part-b/advance", response_model=Cycle)
-def advance_part_b() -> Cycle:
-    return cycle_service.advance_part_b()
+def advance_part_b(body: PartBAdvanceRequest | None = None) -> Cycle:
+    """Advance to Part C. Refused (409 price_data_not_final) while a holding or
+    buy-window name has a non-final price, unless every such symbol is accepted."""
+    return cycle_service.advance_part_b(
+        accept_price_issues=(body.accept_price_issues if body else None))

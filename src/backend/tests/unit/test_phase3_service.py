@@ -362,3 +362,20 @@ def test_the_plan_needs_a_regime_decision(at_step8):
     cyc.steps.part_a_regime_gate.output = None
     with pytest.raises(StepNotReady, match="regime gate"):
         phase3_service._build(cyc, Phase3RunRequest())
+
+
+def test_a_symbol_both_sold_and_bought_fails_the_plan(at_step8, now_ist):
+    """Live-data safety (19 Dec 2026): last line of defence. Upstream steps exclude
+    every held symbol from buys; if a SELL and a BUY still share a symbol, the
+    Monday plan is not built (the step fails), so it cannot be advanced."""
+    from app.repositories import cycles_repository as repo
+    df = ledger.load_ledger()
+    sym = str(df["symbol"].iloc[0])
+    _edit(row=0, status="PENDING_EXIT", exit_reason="rank_exit")
+    cyc = cycle_service.get_current_cycle()
+    cyc.steps.part_d_risk_caps.output.buys[0].symbol = sym       # force the conflict
+    repo.save(cyc)
+
+    step = phase3_service.run(Phase3RunRequest(), now_ist=now_ist).steps.phase3_plan
+    assert step.status == StepStatus.FAILED and step.output is None
+    assert "PlanConflict" in step.error and sym in step.error and "both a SELL and a BUY" in step.error

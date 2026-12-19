@@ -96,9 +96,21 @@ def _compile(cycle: Cycle, body: JournalRunRequest, now_ist: dt.datetime) -> Jou
         unfilled_slots=caps.unfilled_slots if caps else 0,
         final_portfolio_size=caps.final_portfolio_size if caps else len(holdings) - len(exits),
         stops_verified=body.stops_verified,
-        notes=body.notes,
+        notes=_with_price_note(body.notes, cycle),
         stop_raises=[r for r in gate.stop_raises if r.raised],
     )
+
+
+def _with_price_note(notes: str | None, cycle: Cycle) -> str | None:
+    """Append the price issues the user accepted at Step 2 (live-data safety)."""
+    scan = cycle.steps.part_b_scanner.output
+    accepted = getattr(scan, "accepted_price_issues", []) if scan else []
+    if not accepted:
+        return notes
+    issues = {i.symbol: i for i in scan.price_issues}
+    text = "Accepted non-final prices: " + ", ".join(
+        f"{s} ({issues[s].status})" if s in issues else s for s in accepted)
+    return f"{notes}; {text}" if notes else text
 
 
 def run(body: JournalRunRequest, now_ist: dt.datetime | None = None) -> Cycle:

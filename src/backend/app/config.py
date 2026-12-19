@@ -192,6 +192,12 @@ MIN_LISTING_DAYS = 252          # listed >= ~12 months
 # date) is not ranked: its score would describe a price nobody can trade at.
 # A week covers a Friday close read on the following Monday plus a holiday.
 MAX_PRICE_AGE_DAYS = 7
+# Live-data safety (19 Dec 2026). A daily bar for TODAY counts as the final
+# close only if it was downloaded at or after this time (IST). Before it, the
+# bar is provisional (Yahoo's bar tracks the live price during the session and
+# can still be corrected after the bell). 18:00 matches the ritual time set by
+# the owner (Strategy.md Phase 2) and PUBLISH_HOUR_IST in stock_prices.py.
+PRICE_FINAL_AFTER_IST = dt.time(18, 0)
 RUPEES_PER_CRORE = 1e7
 
 # --- Part C: portfolio audit (exit rules) ----------------------------------

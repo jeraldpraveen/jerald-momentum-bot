@@ -19,6 +19,11 @@ Status: CONFIRMED FOR CODING | Governing policy: Rulebook v1.1 | Amended: Decemb
    Open slots = 10 minus survivors. A portfolio already above
    10 is NOT trimmed: no new buys until rank exits bring it below 10. Takes effect from
    the 2026-12-18 Friday.
+2. RITUAL TIMING = AFTER 18:00 IST (was 15:30-17:00), ordered by the owner 19 December 2026,
+   with the live-data safety checks (evaluation.md, Phase 2): Step 2 will not advance on a
+   provisional, stale or missing price for a holding or top-15 name unless each one is
+   explicitly accepted and recorded in the journal; no symbol may be both sold and bought on
+   the same Monday. Takes effect from the 2026-12-26 Friday.
 
 ## Amendment Log (v2.6 -> v2.7) — ordered by the owner, 11 December 2026
 1. VETO CHECK 1 RETIRED AS A STRIKE. "Promoter pledging > 20%" no longer strikes or
@@ -156,7 +161,8 @@ governing document and lives outside this repository — mirror them there.
 - 1.2 Exit price = min(Current_GTT_Stop, day's open) — handles gap-downs.
 - 1.3 Remove ticker; CASH_BALANCE += Qty x Exit_Price. INVARIANT: cash quarantined until next Friday ritual — parked in the liquid or overnight fund meanwhile, never redeployed mid-week.
 
-## Phase 2: Friday Evening Ritual (15:30-17:00)
+## Phase 2: Friday Evening Ritual (after 18:00 IST)
+- Start the ritual after 18:00 IST on Friday (owner's rule, 19 Dec 2026), when the day's closing prices are settled. The app refuses a price downloaded before 18:00 IST as the final close and blocks Step 2 until every holding and top-15 name has a final, current price, or each issue is explicitly accepted (halted stock, market holiday) and recorded in the journal.
 ### Part A — Regime Gate
 - 2.1 Fetch weekly candles, NIFTY 500 (v2.3 — the index the backtests gated on). Another index may be run for comparison, but its decision is flagged UNTESTED and is not to be acted on.
 - 2.2 Weekly Supertrend: ATR period 1, multiplier 2.5.

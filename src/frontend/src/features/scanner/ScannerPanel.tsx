@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiRequestError } from "../../api/client";
-import type { Cycle, ScannerFilters, UniverseOption } from "../../api/types";
+import type { Cycle, PriceIssue, ScannerFilters, UniverseOption } from "../../api/types";
 import { MultiSelect } from "../../components/MultiSelect";
 import { ReopenStepButton } from "../../components/ReopenStepButton";
 import { FROZEN_FORMULA, FrozenFormula } from "./FrozenFormula";
@@ -11,6 +11,14 @@ interface Props {
 }
 
 const DEFAULT_UNIVERSES = ["midsmall400", "microcap250"];
+
+const ISSUE_TEXT: Record<PriceIssue["status"], string> = {
+  provisional: "today's bar was downloaded before 18:00 — not the final close",
+  stale: "prices end before the market's latest session",
+  download_failed: "refresh failed; prices end before the latest session",
+  missing: "no price data",
+  session_behind: "all prices end before this cycle's Friday",
+};
 
 // Part B — Stock Scoring: the Jerald Score, computed on correct 126-candle
 // windows (no Excel). The formula is FROZEN since Spec v2.3 — it is shown, not
@@ -39,6 +47,10 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
   // The shown results become stale the moment any input changes; re-run to refresh.
   const [dirty, setDirty] = useState(false);
   const showResults = !!out && !dirty;
+  // Live-data safety: advancing needs every price issue fixed (re-run) or accepted.
+  const issues = out?.price_issues ?? [];
+  const [accepted, setAccepted] = useState(false);
+  useEffect(() => setAccepted(false), [out]);
 
   useEffect(() => {
     api.getUniverseOptions().then(setUniverses);
@@ -82,7 +94,7 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
     setBusy("advance");
     setError(null);
     try {
-      onCycleChange(await api.advancePartB());
+      onCycleChange(await api.advancePartB(accepted ? issues.map((i) => i.symbol) : []));
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : String(e));
     } finally {
@@ -177,7 +189,34 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
         <div className="scan-results">
           <div className="scan-summary">
             {out.universe_label} · as of {out.as_of} · {out.eligible_count}/{out.total} eligible
+            {out.price_session && <> · prices to {out.price_session}</>}
+            {issues.length === 0 && out.price_session && <> · final close ✓</>}
           </div>
+
+          {issues.length > 0 && (
+            <div className="error-box" role="alert">
+              <strong>Prices not final for {issues.length} name(s) that matter this week.</strong>{" "}
+              Re-run after 18:00 IST to refresh. Accept only if the stock is halted or the
+              market was shut on Friday.
+              <ul>
+                {issues.map((i) => (
+                  <li key={i.symbol}>
+                    {i.symbol}
+                    {i.held ? " (held)" : i.rank != null ? ` (rank ${i.rank})` : ""}
+                    {" — "}{ISSUE_TEXT[i.status] ?? i.status}
+                    {i.last_bar ? `, last bar ${i.last_bar}` : ""}
+                  </li>
+                ))}
+              </ul>
+              {!advanced && (
+                <label>
+                  <input type="checkbox" checked={accepted}
+                         onChange={(e) => setAccepted(e.target.checked)} />
+                  {" "}I have checked these and accept them for this week (recorded in the journal)
+                </label>
+              )}
+            </div>
+          )}
           <div className="scan-table-wrap">
             <table className="scan-table">
               <thead>
@@ -205,7 +244,8 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
 
           {!advanced && (
             <div className="panel-actions">
-              <button className="primary" onClick={advance} disabled={busy !== null}>
+              <button className="primary" onClick={advance}
+                      disabled={busy !== null || (issues.length > 0 && !accepted)}>
                 Acknowledge &amp; proceed to Portfolio Audit
               </button>
             </div>

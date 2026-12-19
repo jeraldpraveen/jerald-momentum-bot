@@ -204,7 +204,40 @@ describe("ScannerPanel — results", () => {
 
     await waitFor(() => expect(onCycleChange).toHaveBeenCalled());
     expect(api.advancePartB).toHaveBeenCalledTimes(1);
+    expect(api.advancePartB).toHaveBeenCalledWith([]);
     expect(onCycleChange.mock.calls[0][0].current_step).toBe("part_c_exit_flags");
+  });
+
+  it("blocks the advance on non-final prices until they are accepted, then sends them", async () => {
+    const withIssues: ScannerOutput = {
+      ...OUTPUT,
+      price_session: "2026-11-13",
+      price_issues: [
+        { symbol: "AAA", status: "provisional", last_bar: "2026-11-13", rank: 1, held: false },
+        { symbol: "TMB", status: "stale", last_bar: "2026-11-12", rank: null, held: true },
+      ],
+    };
+    const { onCycleChange } = setup(cycle({ output: withIssues, status: "done" }));
+    await settled();
+
+    expect(screen.getByRole("alert").textContent).toContain("Prices not final for 2 name(s)");
+    expect(screen.getByText(/TMB \(held\)/).textContent).toContain("last bar 2026-11-12");
+    const go = screen.getByText("Acknowledge & proceed to Portfolio Audit") as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+
+    fireEvent.click(screen.getByLabelText(/I have checked these and accept them/));
+    expect(go.disabled).toBe(false);
+    fireEvent.click(go);
+
+    await waitFor(() => expect(onCycleChange).toHaveBeenCalled());
+    expect(api.advancePartB).toHaveBeenCalledWith(["AAA", "TMB"]);
+  });
+
+  it("shows the price session and a final-close tick when there are no issues", async () => {
+    setup(cycle({ output: { ...OUTPUT, price_session: "2026-11-13", price_issues: [] },
+                  status: "done" }));
+    await settled();
+    expect(screen.getByText(/prices to 2026-11-13 · final close ✓/)).toBeTruthy();
   });
 
   it("shows why an advance was refused", async () => {

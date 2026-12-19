@@ -120,8 +120,12 @@ export const api = {
       body: JSON.stringify({ formula }),
     }),
 
-  advancePartB: () =>
-    request<Cycle>("/api/cycles/current/steps/part-b/advance", { method: "POST" }),
+  // Refused (409 price_data_not_final) while a price issue is not accepted.
+  advancePartB: (acceptPriceIssues: string[] = []) =>
+    request<Cycle>("/api/cycles/current/steps/part-b/advance", {
+      method: "POST",
+      body: JSON.stringify({ accept_price_issues: acceptPriceIssues }),
+    }),
 
   runPartC: () =>
     request<Cycle>("/api/cycles/current/steps/part-c/run", { method: "POST" }),

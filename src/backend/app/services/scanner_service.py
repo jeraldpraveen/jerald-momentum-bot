@@ -25,6 +25,7 @@ from ..schemas.common import StepStatus
 from ..schemas.cycle import Cycle, StepId
 from ..schemas.scanner import (
     PartBRunRequest,
+    PriceIssue,
     ScannerCandidate,
     ScannerFilters,
     ScannerOutput,
@@ -59,19 +60,50 @@ def list_sectors(universe_ids: list[str]) -> list[str]:
 
 def _build_candidates(
     universe_ids: list[str], compiled: scoring_formula.CompiledFormula, filters: ScannerFilters,
-) -> tuple[list[ScannerCandidate], dt.date]:
+    now_ist: dt.datetime | None = None,
+) -> tuple[list[ScannerCandidate], dt.date, dict[str, str], dt.date | None]:
     """Resolve the universe and fetch prices (I/O), then delegate the ranking.
 
     The ranking itself lives in `domain.strategy.scoring` so the backtest scores
-    historical weeks with exactly this code.
+    historical weeks with exactly this code. Also returns each ticker's price
+    status and the market's latest session, for the live-data safety check.
     """
     members = _resolve_universes(universe_ids)
-    prices = stock_prices.get_prices([t for t, _, _ in members], as_of=filters.as_of)
+    prices, status, session = stock_prices.get_prices_checked(
+        [t for t, _, _ in members], as_of=filters.as_of, now=now_ist)
     as_of = filters.as_of or dt.date.today()
     # The core judges price staleness against the as-of date, so it always gets
     # one — a blank date means "today", not "do not check".
     dated = filters.model_copy(update={"as_of": as_of})
-    return core_build_candidates(members, prices, compiled, dated), as_of
+    status["__last__"] = {t[:-3]: df.index[-1].date().isoformat() for t, df in prices.items()}
+    return core_build_candidates(members, prices, compiled, dated), as_of, status, session
+
+
+def price_issues(candidates: list[ScannerCandidate], status: dict[str, str],
+                 prices_last: dict[str, str], held: set[str], week_end: str | None,
+                 session: dt.date | None) -> tuple[list[PriceIssue], bool]:
+    """Blocking issues: a holding, or a name ranked inside the buy window, whose
+    price is not a final, current close; plus the whole market's data ending
+    before the cycle's Friday (no Friday bar yet — or Friday was a holiday)."""
+    issues: list[PriceIssue] = []
+    behind = bool(week_end and session and session.isoformat() < week_end)
+    if behind:
+        issues.append(PriceIssue(symbol="MARKET", status="session_behind",
+                                 last_bar=session.isoformat()))
+    by_sym = {c.symbol: c for c in candidates}
+    # Scanned names only: a holding outside the universe is not priced here at
+    # all — Step 3 reports it as dropped from the universe.
+    scanned = {t[:-3] for t in status}
+    names = sorted((held & scanned) | {c.symbol for c in candidates
+                                       if c.rank is not None and c.rank <= config.VETO_RANK_WINDOW})
+    for sym in names:
+        st = status.get(f"{sym}.NS", stock_prices.MISSING)
+        if st == stock_prices.FRESH:
+            continue
+        c = by_sym.get(sym)
+        issues.append(PriceIssue(symbol=sym, status=st, last_bar=prices_last.get(sym),
+                                 rank=c.rank if c else None, held=sym in held))
+    return issues, behind
 
 
 def run(body: PartBRunRequest, now_ist: dt.datetime | None = None) -> Cycle:
@@ -107,7 +139,13 @@ def run(body: PartBRunRequest, now_ist: dt.datetime | None = None) -> Cycle:
     try:
         options = [config.get_universe_option(uid) for uid in universe_ids]
         compiled = scoring_formula.compile_formula(formula)   # FormulaError -> step failed
-        candidates, as_of = _build_candidates(universe_ids, compiled, body.filters)
+        candidates, as_of, status, session = _build_candidates(
+            universe_ids, compiled, body.filters, now_ist)
+        held = set(ledger.held_symbols(ledger.load_ledger()))
+        gate = cycle.steps.part_a_regime_gate.output
+        last_bars = status.pop("__last__")
+        issues, behind = price_issues(candidates, status, last_bars, held,
+                                      gate.week_end if gate else None, session)
         step.output = ScannerOutput(
             universe_ids=universe_ids,
             universe_label=" + ".join(o.label for o in options),
@@ -117,6 +155,10 @@ def run(body: PartBRunRequest, now_ist: dt.datetime | None = None) -> Cycle:
             total=len(candidates),
             eligible_count=sum(1 for c in candidates if c.eligible),
             candidates=candidates,
+            price_session=session.isoformat() if session else None,
+            session_behind=behind,
+            price_issues=issues,
+            universe_not_fresh=sum(1 for s in status.values() if s != stock_prices.FRESH),
         )
         step.status = StepStatus.DONE
     except Exception as exc:  # noqa: BLE001

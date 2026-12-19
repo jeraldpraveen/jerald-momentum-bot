@@ -14,7 +14,8 @@ from ..repositories import cycles_repository as repo
 from ..repositories import ledger_repository as ledger
 from ..schemas.common import StepStatus
 from ..schemas.cycle import GREEN_STEP_ORDER, Cycle, CycleSteps, StepId
-from .errors import CycleClosed, CycleConflict, CycleNotFound, NoActiveCycle, StepNotReady
+from .errors import (CycleClosed, CycleConflict, CycleNotFound, NoActiveCycle,
+                     PriceDataNotFinal, StepNotReady)
 
 
 def _now() -> dt.datetime:
@@ -171,14 +172,33 @@ def advance_part_a(now: dt.datetime | None = None) -> Cycle:
     return touch_and_save(cycle, now)
 
 
-def advance_part_b(now: dt.datetime | None = None) -> Cycle:
-    """User confirms the scoring result; move the gate to Part C."""
+def advance_part_b(now: dt.datetime | None = None,
+                   accept_price_issues: list[str] | None = None) -> Cycle:
+    """User confirms the scoring result; move the gate to Part C.
+
+    Live-data safety (19 Dec 2026): refused while any holding or buy-window
+    name is priced off a provisional, stale or missing bar — unless the user
+    names every such symbol as accepted (a halted stock; a Friday holiday).
+    Accepted issues are kept on the step and written into the journal notes.
+    """
     now = now or _now()
     cycle = get_current_cycle()
     require_open(cycle)
 
-    _ready_to_advance(cycle, StepId.PART_B_SCANNER,
-                      "Run the Jerald scoring and get a result before advancing.")
+    step = _ready_to_advance(cycle, StepId.PART_B_SCANNER,
+                             "Run the Jerald scoring and get a result before advancing.")
+    issues = getattr(step.output, "price_issues", []) or []
+    need = sorted({i.symbol for i in issues})
+    missing = [s for s in need if s not in set(accept_price_issues or [])]
+    if missing:
+        raise PriceDataNotFinal(
+            "These prices are not a final, current close: "
+            + ", ".join(f"{i.symbol} ({i.status}, last bar {i.last_bar or 'none'})"
+                        for i in issues if i.symbol in missing)
+            + ". Re-run Step 2 to refresh (after 18:00 IST for today's close), or "
+              "accept them explicitly if the stock is halted or the market was shut.",
+            symbols=missing)
+    step.output.accepted_price_issues = need
     cycle.current_step = StepId.PART_C_EXIT_FLAGS.value
     return touch_and_save(cycle, now)
 

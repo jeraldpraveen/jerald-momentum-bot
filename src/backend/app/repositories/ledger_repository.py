@@ -183,5 +183,10 @@ def active_symbols(df: pd.DataFrame) -> list[str]:
     return df.loc[df["status"] == "ACTIVE", "symbol"].tolist()
 
 
+def held_symbols(df: pd.DataFrame) -> list[str]:
+    """Every symbol still in the account: ACTIVE or PENDING_EXIT (not yet sold)."""
+    return df.loc[df["status"].isin(["ACTIVE", "PENDING_EXIT"]), "symbol"].tolist()
+
+
 def pending_exit_symbols(df: pd.DataFrame) -> list[str]:
     return df.loc[df["status"] == "PENDING_EXIT", "symbol"].tolist()

@@ -24,10 +24,10 @@ def at_part_c(isolated, monkeypatch, now_ist):
     return isolated
 
 
-def _run_scan(monkeypatch, now_ist, prices):
+def _run_scan(monkeypatch, now_ist, prices, accept=None):
     _patch_prices(monkeypatch, prices)
     scanner_service.run(PartBRunRequest(universe_ids=["holdings"]), now_ist=now_ist)
-    return cycle_service.advance_part_b(now=now_ist)
+    return cycle_service.advance_part_b(now=now_ist, accept_price_issues=accept)
 
 
 def _liquid(closes):
@@ -57,7 +57,9 @@ def test_a_holding_that_could_not_be_priced_is_kept_and_reported_as_not_audited(
     a missing number is never a strike). SONACOMS has no price data this week."""
     prices = {f"{s}.NS": _liquid(np.linspace(100, 300, 400))
               for s, _ in HOLDINGS if s != "SONACOMS"}
-    _run_scan(monkeypatch, now_ist, prices)
+    # Since 19 Dec 2026 Step 2 will not advance on a held name with no price
+    # until the user accepts it explicitly; Step 3 then reports it unaudited.
+    _run_scan(monkeypatch, now_ist, prices, accept=["SONACOMS"])
     cyc = exit_flags_service.run(now_ist=now_ist)
     out = cyc.steps.part_c_exit_flags.output
 

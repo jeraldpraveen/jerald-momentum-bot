@@ -104,7 +104,10 @@ def _evaluate(cycle: Cycle, body: PartDFundamentalRunRequest) -> FundamentalOutp
     if scan is None:
         raise StepNotReady("Run the Jerald scoring (Step 2) before the fundamental veto.")
 
-    held = set(ledger.active_symbols(ledger.load_ledger()))
+    # Every symbol still in the account — ACTIVE or PENDING_EXIT (not yet
+    # sold) — is excluded from new buys, so one name can never be both a
+    # Monday SELL and a Monday BUY.
+    held = set(ledger.held_symbols(ledger.load_ledger()))
     pool = [
         c for c in scan.candidates
         if c.eligible and c.rank is not None

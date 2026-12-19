@@ -49,6 +49,13 @@ def _expected_last_session(now: dt.datetime) -> dt.date:
     return d
 
 
+def _final_mark(now: dt.datetime) -> dt.datetime | None:
+    """Today's final-close moment (IST), or None on a weekend."""
+    if now.weekday() >= 5:
+        return None
+    return dt.datetime.combine(now.date(), config.PRICE_FINAL_AFTER_IST, tzinfo=config.IST)
+
+
 def _last_bar_date(ticker: str) -> dt.date | None:
     df = _load(ticker)
     if df is None or df.empty:
@@ -70,7 +77,10 @@ def _is_fresh(ticker: str, today: dt.date | None = None, now: dt.datetime | None
 
     now = now or dt.datetime.now(config.IST)
     mtime = dt.datetime.fromtimestamp(p.stat().st_mtime, tz=config.IST)
-    if now - mtime < REFETCH_AFTER:
+    mark = _final_mark(now)
+    # The rate limit must never carry a file written BEFORE today's final-close
+    # time across it: a 17:40 download read at 18:05 may not hold the final close.
+    if now - mtime < REFETCH_AFTER and not (mark is not None and mtime < mark <= now):
         return True
 
     last = _last_bar_date(ticker)
@@ -119,6 +129,26 @@ def _download(tickers: list[str]) -> dict[str, pd.DataFrame]:
     return out
 
 
+def _refresh(tickers: list[str], today: dt.date | None, force: bool) -> set[str]:
+    """Download what is not fresh; return the tickers whose download came back empty."""
+    today = today or dt.date.today()
+    stale = list(tickers) if force else [t for t in tickers if not _is_fresh(t, today)]
+    got: dict[str, pd.DataFrame] = {}
+    if stale:
+        got = _download(stale)
+        for t, df in got.items():
+            _save(t, df)
+    failed = {t for t in stale if t not in got}
+    _LAST_FAILED.clear()
+    _LAST_FAILED.update(failed)
+    return failed
+
+
+# Tickers whose download came back empty in the latest refresh. Module state:
+# the app serves one user's ritual at a time; get_prices_checked reads it.
+_LAST_FAILED: set[str] = set()
+
+
 def get_prices(
     tickers: list[str], as_of: dt.date | None = None, today: dt.date | None = None,
     force: bool = False,
@@ -128,12 +158,61 @@ def get_prices(
     `force` bypasses both the freshness rule and the rate limit — for the manual
     "refresh LTP" button, where the user is explicitly asking for a live pull.
     """
-    today = today or dt.date.today()
-    stale = list(tickers) if force else [t for t in tickers if not _is_fresh(t, today)]
-    if stale:
-        for t, df in _download(stale).items():
-            _save(t, df)
+    _refresh(tickers, today, force)
+    return _slice(tickers, as_of)
 
+
+# Per-ticker price status for the live ritual (19 Dec 2026):
+FRESH = "fresh"                  # holds the market's latest session, final close
+PROVISIONAL = "provisional"      # today's bar, downloaded before the final-close time
+STALE = "stale"                  # ends before the market's latest session
+DOWNLOAD_FAILED = "download_failed"   # stale or missing AND this refresh got nothing
+MISSING = "missing"              # no usable cached data at all
+
+
+def get_prices_checked(
+    tickers: list[str], as_of: dt.date | None = None, now: dt.datetime | None = None,
+) -> tuple[dict[str, pd.DataFrame], dict[str, str], dt.date | None]:
+    """get_prices plus a status per ticker and the market's latest session.
+
+    The latest session is read from the data itself: the most common last-bar
+    date across the requested tickers (on or before as_of). No holiday calendar
+    is needed, and one odd ticker cannot define it. A ticker whose last bar is
+    older is STALE — a refresh that silently failed, or a halted stock — even
+    when it is well inside the 7-day ranking limit.
+    """
+    now = now or dt.datetime.now(config.IST)
+    _LAST_FAILED.clear()
+    prices = get_prices(tickers, as_of=as_of, today=now.date())
+    failed = set(_LAST_FAILED)
+    lasts = {t: df.index[-1].date() for t, df in prices.items()}
+    session = None
+    if lasts:
+        counts: dict[dt.date, int] = {}
+        for d in lasts.values():
+            counts[d] = counts.get(d, 0) + 1
+        session = max(counts, key=lambda d: (counts[d], d))
+    mark = _final_mark(now)
+    status: dict[str, str] = {}
+    for t in tickers:
+        last = lasts.get(t)
+        if last is None:
+            status[t] = DOWNLOAD_FAILED if t in failed else MISSING
+        elif session is not None and last < session:
+            status[t] = DOWNLOAD_FAILED if t in failed else STALE
+        elif last == now.date() and mark is not None and (
+                not _cache_path(t).exists() or _mtime(t) < mark):
+            status[t] = PROVISIONAL
+        else:
+            status[t] = FRESH
+    return prices, status, session
+
+
+def _mtime(ticker: str) -> dt.datetime:
+    return dt.datetime.fromtimestamp(_cache_path(ticker).stat().st_mtime, tz=config.IST)
+
+
+def _slice(tickers: list[str], as_of: dt.date | None) -> dict[str, pd.DataFrame]:
     result: dict[str, pd.DataFrame] = {}
     for t in tickers:
         df = _load(t)

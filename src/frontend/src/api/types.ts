@@ -127,6 +127,21 @@ export interface ScannerOutput {
   total: number;
   eligible_count: number;
   candidates: ScannerCandidate[];
+  // Live-data safety (19 Dec 2026). Optional so older cycle files still load.
+  price_session?: string | null;
+  session_behind?: boolean;
+  price_issues?: PriceIssue[];
+  universe_not_fresh?: number;
+  accepted_price_issues?: string[];
+}
+
+// A holding or buy-window name whose price is not a final, current close.
+export interface PriceIssue {
+  symbol: string;   // "MARKET" = the whole data set ends before the cycle's Friday
+  status: "provisional" | "stale" | "download_failed" | "missing" | "session_behind";
+  last_bar: string | null;
+  rank: number | null;
+  held: boolean;
 }
 
 export interface UniverseOption {

@@ -358,18 +358,18 @@ def test_held_names_are_never_re_vetoed(at_step4, now_ist):  # noqa: F811
     assert [c.rank for c in out.candidates] == [2, 3, 4, 5]          # rank order, 1 is held
 
 
-def test_caveat_a_name_still_queued_for_exit_is_offered_as_a_new_buy(at_step4, now_ist):  # noqa: F811
-    """KNOWN BEHAVIOUR, pinned: the buy pool excludes ACTIVE holdings only. A
-    position marked PENDING_EXIT in an earlier week and not yet sold (or not yet
-    updated in the ledger) is no longer 'held' to this step — if it ranks in the
-    top 15 it comes back as a fresh candidate, and the Monday plan can show the
-    same name under both SELL and BUY."""
+def test_a_name_still_queued_for_exit_is_never_offered_as_a_new_buy(at_step4, now_ist):  # noqa: F811
+    """FIXED 19 Dec 2026 (was a pinned caveat). The buy pool used to exclude
+    ACTIVE holdings only, so a PENDING_EXIT name ranked in the top 15 came back
+    as a candidate and the Monday plan could show it under both SELL and BUY.
+    Every symbol still in the account is now excluded."""
     df = ledger.load_ledger()
     df["status"], df["exit_reason"] = "PENDING_EXIT", "rank_exit"
     ledger.save_ledger(df)
 
     out = _fund(now_ist).output
-    assert out.candidates[0].symbol == "SANSERA" and out.candidates[0].rank == 1
+    assert "SANSERA" not in {c.symbol for c in out.candidates}
+    assert out.candidates[0].symbol == "ALPHA"
 
 
 def test_a_stock_under_surveillance_is_struck_whatever_is_typed_in(at_step4, monkeypatch,  # noqa: F811

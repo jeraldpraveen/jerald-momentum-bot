@@ -62,6 +62,21 @@ class FrozenFormulaOut(BaseModel):
     reason: str = ""
 
 
+class PriceIssue(BaseModel):
+    """A holding or top-ranked name whose price is not a final, current close."""
+    symbol: str
+    status: str                           # provisional | stale | download_failed | missing
+    last_bar: Optional[str] = None        # date of the latest bar we have
+    rank: Optional[int] = None
+    held: bool = False
+
+
+class PartBAdvanceRequest(BaseModel):
+    # Symbols whose price issue the user has seen and accepts (e.g. a halted
+    # stock, or Friday was a market holiday). Must cover every blocking issue.
+    accept_price_issues: list[str] = []
+
+
 class ScannerOutput(BaseModel):
     universe_ids: list[str]
     universe_label: str                   # combined, e.g. "NIFTY 50 + NIFTY 500"
@@ -71,6 +86,13 @@ class ScannerOutput(BaseModel):
     total: int                            # names in the universe
     eligible_count: int
     candidates: list[ScannerCandidate]    # full ranking (eligible first, then flagged)
+    # Live-data safety (19 Dec 2026). price_session = the market's latest
+    # session per the data; price_issues block advancing until re-run or accepted.
+    price_session: Optional[str] = None
+    session_behind: bool = False          # data ends before the cycle's Friday
+    price_issues: list[PriceIssue] = []
+    universe_not_fresh: int = 0           # all non-fresh names in the universe (info)
+    accepted_price_issues: list[str] = []
 
 
 class UniverseOptionOut(BaseModel):

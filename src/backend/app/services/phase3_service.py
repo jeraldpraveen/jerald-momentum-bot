@@ -25,7 +25,7 @@ from ..schemas.common import StepStatus
 from ..schemas.cycle import Cycle, StepId
 from ..schemas.phase3 import BuyOrder, ExitOrder, Phase3Output, Phase3RunRequest
 from . import cycle_service
-from .errors import StepNotReady
+from .errors import PlanConflict, StepNotReady
 
 log = logging.getLogger(__name__)
 
@@ -155,6 +155,16 @@ def _build(cycle: Cycle, body: Phase3RunRequest) -> Phase3Output:
             indicative_qty=qty, funded=funded, defer_reason=defer,
             indicative_stop=round(close * STOP_MULTIPLIER, 2) if close else None,
         ))
+
+    # Live-data safety (19 Dec 2026): a symbol may never be both sold and
+    # bought on the same Monday. Upstream steps already exclude every held
+    # symbol from the buy pool; this is the last line of defence, and a hard
+    # failure — the plan is not built, so it cannot be advanced.
+    both = sorted({e.symbol for e in exits} & {b.symbol for b in buys})
+    if both:
+        raise PlanConflict(
+            f"{', '.join(both)} appear(s) as both a SELL and a BUY in this plan. "
+            "Re-run the earlier steps; check the ledger status of these symbols.")
 
     funded_buys = [b for b in buys if b.funded]
     deferred_buys = [b for b in buys if not b.funded]

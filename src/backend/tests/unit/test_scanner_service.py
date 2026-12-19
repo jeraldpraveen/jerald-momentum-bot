@@ -11,7 +11,7 @@ from app.schemas.common import StepStatus
 from app.schemas.scanner import PartBRunRequest, ScannerFilters
 from app.services import cycle_service, regime_gate_service, scanner_service
 from app.domain import scoring_formula
-from app.services.errors import FormulaFrozen, StepNotReady
+from app.services.errors import FormulaFrozen, PriceDataNotFinal, StepNotReady
 from tests.conftest import green_data
 
 # (symbol, sector) for the seeded holdings universe used by these tests.
@@ -184,8 +184,62 @@ def test_multi_universe_union_dedup(at_part_b, monkeypatch, now_ist):
     assert "NIFTY 50" in out.universe_label and "Current Holdings" in out.universe_label
 
 
+def _all_priced(series=None):
+    return {f"{s}.NS": _ohlcv(series if series is not None else np.linspace(100, 300, 400))
+            for s, _ in HOLDINGS}
+
+
 def test_advance_part_b_moves_to_part_c(at_part_b, monkeypatch, now_ist):
-    _patch_prices(monkeypatch, {"TMB.NS": _ohlcv(np.linspace(100, 300, 400))})
+    _patch_prices(monkeypatch, _all_priced())
     scanner_service.run(PartBRunRequest(universe_ids=["holdings"]), now_ist=now_ist)
     cyc = cycle_service.advance_part_b(now=now_ist)
     assert cyc.current_step == "part_c_exit_flags"
+    assert cyc.steps.part_b_scanner.output.price_issues == []
+
+
+def test_advance_part_b_is_refused_while_a_held_name_has_no_price(at_part_b, monkeypatch,
+                                                                   now_ist):
+    """Live-data safety (19 Dec 2026): a holding priced off nothing blocks Step 2."""
+    _patch_prices(monkeypatch, {"TMB.NS": _ohlcv(np.linspace(100, 300, 400))})
+    out = scanner_service.run(PartBRunRequest(universe_ids=["holdings"]),
+                              now_ist=now_ist).steps.part_b_scanner.output
+    blocked = sorted(i.symbol for i in out.price_issues)
+    assert blocked == sorted(s for s, _ in HOLDINGS if s != "TMB")
+    assert all(i.held and i.status == "missing" for i in out.price_issues)
+
+    with pytest.raises(PriceDataNotFinal) as err:
+        cycle_service.advance_part_b(now=now_ist)
+    assert err.value.context["symbols"] == blocked
+    # Accepting only some is still refused; accepting all advances and is recorded.
+    with pytest.raises(PriceDataNotFinal):
+        cycle_service.advance_part_b(now=now_ist, accept_price_issues=blocked[:1])
+    cyc = cycle_service.advance_part_b(now=now_ist, accept_price_issues=blocked)
+    assert cyc.current_step == "part_c_exit_flags"
+    assert cyc.steps.part_b_scanner.output.accepted_price_issues == blocked
+
+
+def test_a_name_whose_bars_end_before_the_market_session_is_stale(at_part_b, monkeypatch,
+                                                                   now_ist):
+    """One held name's series stops a day early while the rest reach the session."""
+    prices = _all_priced()
+    prices["TMB.NS"] = prices["TMB.NS"].iloc[:-1]
+    _patch_prices(monkeypatch, prices)
+    out = scanner_service.run(PartBRunRequest(universe_ids=["holdings"]),
+                              now_ist=now_ist).steps.part_b_scanner.output
+    tmb = {i.symbol: i for i in out.price_issues}["TMB"]
+    assert tmb.status == "stale" and tmb.held
+
+
+def test_accepted_price_issues_are_written_into_the_journal_notes():
+    from types import SimpleNamespace
+    from app.schemas.scanner import PriceIssue
+    from app.services import journal_service
+    scan = SimpleNamespace(
+        accepted_price_issues=["TMB"],
+        price_issues=[PriceIssue(symbol="TMB", status="stale", last_bar="2026-11-12", held=True)])
+    cyc = SimpleNamespace(steps=SimpleNamespace(part_b_scanner=SimpleNamespace(output=scan)))
+    assert journal_service._with_price_note("", cyc) == "Accepted non-final prices: TMB (stale)"
+    assert journal_service._with_price_note("gap up", cyc) == \
+        "gap up; Accepted non-final prices: TMB (stale)"
+    scan.accepted_price_issues = []
+    assert journal_service._with_price_note("gap up", cyc) == "gap up"

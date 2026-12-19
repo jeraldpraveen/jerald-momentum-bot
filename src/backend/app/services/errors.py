@@ -51,6 +51,21 @@ class FormulaFrozen(DomainError):
     http_status = 409
 
 
+class PriceDataNotFinal(DomainError):
+    """Advance refused: a holding or top-ranked name has a provisional, stale or
+    missing price (or the data ends before the cycle's Friday), not yet accepted."""
+
+    code = "price_data_not_final"
+    http_status = 409
+
+
+class PlanConflict(DomainError):
+    """The Monday plan would both sell and buy the same symbol."""
+
+    code = "plan_conflict"
+    http_status = 409
+
+
 class CycleNotFound(DomainError):
     code = "cycle_not_found"
     http_status = 404

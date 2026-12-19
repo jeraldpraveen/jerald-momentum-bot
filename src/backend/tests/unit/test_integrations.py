@@ -600,30 +600,62 @@ def test_todays_bar_is_provisional_until_six_pm(data_dir):
     assert stock_prices._is_fresh("A.NS", now=dt.datetime(2026, 11, 13, 18, 0, tzinfo=IST)) is True
 
 
-def test_caveat_a_cache_written_in_the_last_half_hour_is_trusted_whatever_it_holds(data_dir):
-    """KNOWN BEHAVIOUR, pinned — and a real risk at the Friday close. The 30-minute
-    rate limit is checked BEFORE the content: a cache written at 15:20 with a
-    mid-session price for today is 'fresh' at 15:45, so a ritual started straight
-    after the bell scores on a bar that is not the closing price. Nothing marks
-    the bar as provisional to the scanner."""
-    written = dt.datetime(2026, 11, 13, 15, 20, tzinfo=IST)
+def test_the_rate_limit_never_carries_a_pre_close_download_past_the_final_close(data_dir):
+    """FIXED 19 Dec 2026 (was a pinned caveat). The 30-minute rate limit used to
+    keep a 15:20 cache 'fresh' at 15:45, so a ritual started straight after the
+    bell scored on a mid-session bar. A download made before PRICE_FINAL_AFTER_IST
+    (18:00) is now never trusted once that time has passed."""
+    written = dt.datetime(2026, 11, 13, 17, 40, tzinfo=IST)
     _cache(data_dir, "A.NS", bars(n=4, start="2026-11-09"), written=written)   # no Friday bar at all
 
-    assert stock_prices._is_fresh("A.NS", now=written + dt.timedelta(minutes=25)) is True
+    # Before the final-close time the rate limit still applies (no hammering Yahoo) ...
+    assert stock_prices._is_fresh("A.NS", now=written + dt.timedelta(minutes=15)) is True
+    # ... but from 18:00 the earlier download must be re-fetched.
+    assert stock_prices._is_fresh("A.NS", now=written + dt.timedelta(minutes=20)) is False
     assert stock_prices._is_fresh("A.NS", now=written + dt.timedelta(minutes=31)) is False
 
 
-def test_caveat_a_failed_refresh_serves_the_stale_cache_with_no_signal(data_dir, monkeypatch):
-    """KNOWN BEHAVIOUR, pinned: if Yahoo returns nothing, get_prices hands back
-    whatever is on disk. The caller receives months-old bars and no indication
-    that the refresh failed — this is how a ranking can be computed on prices
-    that stopped in July while the screen says 'as of' today."""
-    _cache(data_dir, "A.NS", bars(n=5, start="2026-07-20"),
-           written=dt.datetime(2026, 7, 24, 18, 0, tzinfo=IST))
+def test_a_download_after_the_final_close_time_is_trusted_by_the_rate_limit(data_dir):
+    written = dt.datetime(2026, 11, 13, 18, 5, tzinfo=IST)
+    _cache(data_dir, "A.NS", bars(n=5, start="2026-11-09"), written=written)
+    assert stock_prices._is_fresh("A.NS", now=written + dt.timedelta(minutes=10)) is True
+
+
+def test_a_failed_refresh_still_serves_the_cache_but_is_now_reported(data_dir, monkeypatch):
+    """FIXED 19 Dec 2026 (was a pinned caveat). get_prices still hands back what
+    is on disk, but get_prices_checked marks the ticker download_failed when its
+    bars end before the market's latest session and the refresh got nothing."""
+    friday = dt.datetime(2026, 11, 13, 18, 30, tzinfo=IST)
+    _cache(data_dir, "A.NS", bars(n=5, start="2026-11-09"),                    # to Fri 13 Nov
+           written=dt.datetime(2026, 11, 13, 18, 10, tzinfo=IST))
+    _cache(data_dir, "B.NS", bars(n=5, start="2026-11-09"),
+           written=dt.datetime(2026, 11, 13, 18, 10, tzinfo=IST))
+    _cache(data_dir, "C.NS", bars(n=4, start="2026-11-09"),                    # stops Thursday
+           written=dt.datetime(2026, 11, 12, 18, 0, tzinfo=IST))
     monkeypatch.setattr(stock_prices, "_download", lambda tickers: {})          # Yahoo is down
 
-    out = stock_prices.get_prices(["A.NS"])
-    assert out["A.NS"].index[-1].date() == dt.date(2026, 7, 24)
+    out = stock_prices.get_prices(["C.NS"])
+    assert out["C.NS"].index[-1].date() == dt.date(2026, 11, 12)               # still served
+
+    _, status, session = stock_prices.get_prices_checked(["A.NS", "B.NS", "C.NS"], now=friday)
+    assert session == dt.date(2026, 11, 13)          # most common last bar = the market's session
+    assert status["A.NS"] == status["B.NS"] == stock_prices.FRESH
+    assert status["C.NS"] == stock_prices.DOWNLOAD_FAILED
+
+
+def test_price_status_marks_provisional_stale_and_missing(data_dir, monkeypatch):
+    monkeypatch.setattr(stock_prices, "_download", lambda tickers: {})
+    early = dt.datetime(2026, 11, 13, 17, 30, tzinfo=IST)                       # before 18:00
+    for s in ("A.NS", "B.NS"):
+        _cache(data_dir, s, bars(n=5, start="2026-11-09"), written=early)        # holds Friday
+    _cache(data_dir, "C.NS", bars(n=4, start="2026-11-09"), written=early)      # Thursday only
+    # Read inside the rate limit, so nothing is re-downloaded.
+    _, status, session = stock_prices.get_prices_checked(
+        ["A.NS", "B.NS", "C.NS", "NONE.NS"], now=early + dt.timedelta(minutes=5))
+    assert session == dt.date(2026, 11, 13)
+    assert status["A.NS"] == stock_prices.PROVISIONAL      # today's bar, downloaded pre-close
+    assert status["C.NS"] in (stock_prices.STALE, stock_prices.DOWNLOAD_FAILED)
+    assert status["NONE.NS"] in (stock_prices.MISSING, stock_prices.DOWNLOAD_FAILED)
 
 
 # =============================================================================
