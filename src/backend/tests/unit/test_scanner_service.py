@@ -274,3 +274,19 @@ def test_the_real_lock_names_the_rulebook_universes(monkeypatch):
     assert problems == ["universe is not the ratified NIFTY MIDSMALLCAP 400 + NIFTY MICROCAP 250"]
     assert scanner_service.config_problems(["microcap250", "midsmall400"], ScannerFilters(),
                                            dt.date(2026, 7, 18), "2026-07-17") == []
+
+
+def test_data_that_ends_before_the_cycles_friday_is_a_market_wide_issue(at_part_b, monkeypatch,
+                                                                         now_ist):
+    """All prices stop on Thursday while the cycle is for Friday (no Friday bar
+    yet — or a market holiday): one MARKET issue, which blocks until accepted."""
+    end = dt.date(2026, 7, 16)                                  # Thursday before the cycle Friday
+    _patch_prices(monkeypatch, {f"{s}.NS": _ohlcv(np.linspace(100, 300, 400), end=end)
+                                for s, _ in HOLDINGS})
+    out = scanner_service.run(PartBRunRequest(universe_ids=["holdings"], filters=ScannerFilters(
+        as_of=dt.date(2026, 7, 17))), now_ist=now_ist).steps.part_b_scanner.output
+    assert out.session_behind is True
+    market = next(i for i in out.price_issues if i.symbol == "MARKET")
+    assert (market.status, market.last_bar) == ("session_behind", "2026-07-16")
+    with pytest.raises(PriceDataNotFinal):
+        cycle_service.advance_part_b(now=now_ist)

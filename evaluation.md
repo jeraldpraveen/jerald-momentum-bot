@@ -147,11 +147,24 @@ performance at that size (see Phase 5).
       cannot be advanced, and switching research mode off restores the ratified setup.
 - [x] Tests: backend 998 passed; frontend 69 passed (new Step 1 panel tests); build OK.
 
-## Phase 4: Decide the drawdown limit (owner's decision)
+## Phase 4: Drawdown limit and RED rule (owner's decision, 19 Dec 2026)
 
-- [ ] Write down the worst fall I accept (e.g. −55%).
-- [ ] If X3's −59.3% is beyond it, exit-all is the data's choice (it also won under H4).
-- [ ] Each Friday, log what exit-all would have done alongside X3, through the next RED spell.
+- [x] **RED rule: X3, with no worst-fall limit** (owner's decision, 19 Dec 2026; replaces the
+      −55% limit set earlier the same day).
+- **What this accepts:** X3's honest-backtest worst fall was **−59.3%** (2008), against exit-all's
+  −53.3%; a future fall can be deeper than anything in the backtest. With no limit, no drawdown
+  level triggers a change of rule.
+- [x] The exit-all side-by-side record continues anyway, as evidence: each X3 RED Friday the journal
+      logs what exit-all would have done; History → Forward review compares them per live RED spell.
+- [ ] After each live RED spell, read the Forward review (information only; no rule change implied).
+- **The Forward review is for observation only, not decision-grade** (reviewed 19 Dec 2026). Known limits:
+  - capital-gains tax is excluded;
+  - re-entry after the spell is excluded;
+  - reference prices are Yahoo, not NSE;
+  - parking yield for X3's sold holdings starts from the first Friday the name is missing from the
+    journal, not the actual exit date.
+  - "gap" and "incomplete" spells are never to be read as results.
+- [ ] Optional later: an `exit_date` in the ledger, which would give the exact parking yield; NSE reference prices (→ #5).
 
 ## Phase 5: Capacity
 
@@ -161,8 +174,13 @@ performance at that size (see Phase 5).
 
 ## Phase 6: Forward record
 
-- [ ] In the journal, record data problems, decision mistakes and execution slips separately.
-- [ ] Record actual GTT stop fills and broker fill prices.
+- [x] The journal has three separate fields: data problems, decision mistakes, and execution slips
+      (last Monday's orders). They are written into journal.jsonl and journal.md. (19 Dec 2026)
+- [x] Fill quality is measured automatically from the ledger: buys and rank exits against the day's
+      open, stops against the stop price, compared with the backtest's 0.25% slippage
+      (History → Forward review). First reading, 19 Dec 2026: 12 buys averaged 0.38% above the open;
+      1 sell 1.70% worse than its reference.
+- [ ] Track each veto's forward record: what struck names did afterwards (missed gains, losses avoided).
 - [ ] Increase capital only after the live record includes at least one RED spell and live results
       roughly match the backtest.
 
@@ -208,8 +226,8 @@ issues remain open.
   - [ ] Forward-only shadow period running (→ Phase 6). Adopt nothing on another 2006–2026 backtest alone.
 ### Open
 - [ ] **2. X3 failed its own risk rule** (−59.3% vs exit-all −53.3%; exit-all also won under H4).
-      Set the drawdown limit first; paper-track X3 and exit-all side by side through future RED
-      spells; keep exit-all, or declare a new test, if X3 breaches the limit. → Phase 4
+  - [x] Owner's decision: X3 with no worst-fall limit (19 Dec 2026). → Phase 4
+  - [x] X3 and exit-all are still tracked side by side on every live RED spell, as information.
 - [ ] **3. The honest universe is rebuilt, not historical NSE membership.** Get archived NSE index
       lists where possible; keep `nse_dyn` as a robustness test; label results "reconstructed
       universe"; compare the two separately. → Later
@@ -240,7 +258,8 @@ issues remain open.
 - [ ] **15. "After tax" may still differ from practical returns.** Parking fund NAV and redemption
       timing; record real transfers during shadow operation; cash-in-transit days; actual, not
       intended, cash. → Later (stress), Phase 6
-- [ ] **16. Little live proof** (3 journal weeks). Complete the shadow ladder; keep every
+- [ ] **16. Little live proof** (3 journal weeks). Done 19 Dec: separate data / decision / execution
+      fields in the journal, and automatic fill-quality measurement. Still to come: Complete the shadow ladder; keep every
       disagreement and execution deviation; separate decision, data and execution quality in the
       journal; a minimum sample including a RED period before adding capital. → Phase 6
 - [ ] **17. Capacity beyond Rs 10 L is unproven.** Re-run at Rs 10 L, 50 L, 1 Cr and the expected
@@ -248,7 +267,19 @@ issues remain open.
 - [ ] **19. Reopening a cycle can leave committed ledger changes.** Ledger changes as reversible
       events; separate `ledger_version` and `cycle_version`; a rollback/reconcile screen when
       reopening a committed step. → Later
-- [ ] **20. Data privacy.** The real ledger and journal are tracked in git.
-  - [x] GitHub repo confirmed private (19 Dec 2026); local backup verified (`BACKUP_DATA`).
-  - [ ] Decide whether to move live state out of the repo (anonymised examples only, encrypted
-        backup). Removing files from git history is a one-way step: plan it separately.
+- [x] **20. Data privacy.** Owner's decision (19 Dec 2026): the ledger and journal stay in git
+      because the GitHub repo is private; local backup verified (`BACKUP_DATA`). Revisit before the
+      repo is ever shared or made public (see the .gitignore note).
+
+---
+
+## Test coverage (recorded 19 Dec 2026)
+
+- Backend ≈ 99%, not enforced. The gaps are committed, optional research branches (rebound mode,
+  re-entry, Renko, pledge-file checks, SIP top-up skips, one XIRR edge). The newly added backend
+  forward-review code and all frontend coverage-gated files are fully covered; the new frontend
+  panels (ForwardReview, RegimeGatePanel) are tested but not in the enforced file list.
+- Frontend: the files listed in `vite.config.ts` are gated at 100% (enforced by `npm run test:coverage`).
+- [ ] Add tests only where behaviour is meaningful: research-knob input validation (re-entry / Renko /
+      pledge), SIP top-up and skip edge cases that move rupees, XIRR edge cases. Never add a test
+      just to execute an uncovered line.

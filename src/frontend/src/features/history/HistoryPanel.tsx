@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiRequestError } from "../../api/client";
 import type { Cycle, CycleSteps, CycleSummary, StepEnvelope, StepStatus } from "../../api/types";
+import { ForwardReview } from "./ForwardReview";
 import { StepDetail } from "./StepDetail";
 
 const STEP_TITLES: { id: keyof CycleSteps; title: string }[] = [
@@ -56,6 +57,8 @@ export function HistoryPanel({ currentCycleId }: { currentCycleId?: string }) {
         Every cycle ever run, newest first. Closing a cycle keeps its file; deleting one
         removes it from here, though the journal entry it committed survives.
       </p>
+
+      <ForwardReview />
 
       {rows.length === 0 && (
         <p className="stub-note">

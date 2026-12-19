@@ -18,6 +18,7 @@ import datetime as dt
 import logging
 
 from .. import config
+from ..integrations import stock_prices
 from ..repositories import journal_repository
 from ..repositories import ledger_repository as ledger
 from ..schemas.common import StepStatus
@@ -29,6 +30,8 @@ from ..schemas.journal import (
     JournalOutput,
     JournalRunRequest,
     JournalStrikeout,
+    ShadowExitAll,
+    ShadowHolding,
 )
 from . import cycle_service
 from .errors import StepNotReady
@@ -98,7 +101,43 @@ def _compile(cycle: Cycle, body: JournalRunRequest, now_ist: dt.datetime) -> Jou
         stops_verified=body.stops_verified,
         notes=_with_price_note(body.notes, cycle),
         stop_raises=[r for r in gate.stop_raises if r.raised],
+        data_notes=body.data_notes.strip(),
+        decision_notes=body.decision_notes.strip(),
+        execution_notes=body.execution_notes.strip(),
+        shadow_exit_all=_shadow_exit_all(gate),
     )
+
+
+def _shadow_exit_all(gate) -> ShadowExitAll | None:
+    """On an X3 RED week, what exit-all would sell on Monday (every holding)."""
+    if gate.regime != "RED" or gate.red_action != "tighten":
+        return None
+    closes = {r.symbol: r.friday_close for r in gate.stop_raises if r.friday_close is not None}
+    df = ledger.load_ledger()
+    held = df[df["status"].isin(["ACTIVE", "PENDING_EXIT"])].to_dict(orient="records")
+    # Stop raises cover ACTIVE holdings only; a PENDING_EXIT name (queued in an
+    # earlier week, not yet sold) gets its own close for the judged Friday.
+    week_end = dt.date.fromisoformat(gate.week_end)
+    need = [str(r["symbol"]) for r in held if str(r["symbol"]) not in closes]
+    if need:
+        got = stock_prices.get_prices([f"{s}.NS" for s in need], as_of=week_end)
+        for s in need:
+            d = got.get(f"{s}.NS")
+            if d is not None and not d.empty and d.index[-1].date() == week_end:
+                closes[s] = round(float(d["close"].iloc[-1]), 2)
+    rows: list[ShadowHolding] = []
+    for r in held:
+        sym = str(r["symbol"])
+        qty = ledger._num(r.get("qty"), int)
+        close = closes.get(sym)
+        rows.append(ShadowHolding(symbol=sym, qty=qty, friday_close=close,
+                                  value=round(qty * close, 2) if qty and close else None))
+    missing = [h.symbol for h in rows if h.value is None]
+    return ShadowExitAll(
+        holdings=rows,
+        value_at_friday_close=round(sum(h.value for h in rows if h.value), 2),
+        note=("Exit-all would sell all of these at Monday's open and park the cash."
+              + (f" No value for: {', '.join(missing)}." if missing else "")))
 
 
 def _with_price_note(notes: str | None, cycle: Cycle) -> str | None:

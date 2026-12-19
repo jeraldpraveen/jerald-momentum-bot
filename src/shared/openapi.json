@@ -1435,7 +1435,25 @@
           "part-b"
         ],
         "summary": "Advance Part B",
+        "description": "Advance to Part C. Refused (409 price_data_not_final) while a holding or\nbuy-window name has a non-final price, unless every such symbol is accepted.",
         "operationId": "advance_part_b_api_cycles_current_steps_part_b_advance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PartBAdvanceRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1443,6 +1461,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Cycle"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1762,6 +1790,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Cycle"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/forward-review": {
+      "get": {
+        "tags": [
+          "part-e"
+        ],
+        "summary": "Forward Review",
+        "description": "Live evidence (read-only): X3 vs exit-all on each RED spell, and fill quality.",
+        "operationId": "forward_review_api_forward_review_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForwardReview"
                 }
               }
             }
@@ -2101,6 +2151,22 @@
             "type": "boolean",
             "title": "Apply Technical Veto",
             "default": true
+          },
+          "red_action": {
+            "type": "string",
+            "enum": [
+              "tighten",
+              "exit_all"
+            ],
+            "title": "Red Action",
+            "default": "tighten"
+          },
+          "red_tighten_pct": {
+            "type": "number",
+            "exclusiveMaximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Red Tighten Pct",
+            "default": 10.0
           },
           "fetch_prices": {
             "type": "boolean",
@@ -2601,6 +2667,154 @@
         ],
         "title": "ExitOrder"
       },
+      "FillRow": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "fill": {
+            "type": "number",
+            "title": "Fill"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reference_kind": {
+            "type": "string",
+            "title": "Reference Kind",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "slippage_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Pct"
+          },
+          "charges_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charges Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "side",
+          "fill"
+        ],
+        "title": "FillRow"
+      },
+      "FillSummary": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FillRow"
+            },
+            "type": "array",
+            "title": "Rows",
+            "default": []
+          },
+          "buys": {
+            "type": "integer",
+            "title": "Buys",
+            "default": 0
+          },
+          "sells": {
+            "type": "integer",
+            "title": "Sells",
+            "default": 0
+          },
+          "mean_buy_slippage_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Buy Slippage Pct"
+          },
+          "mean_sell_slippage_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Sell Slippage Pct"
+          },
+          "unmeasured": {
+            "type": "integer",
+            "title": "Unmeasured",
+            "default": 0
+          },
+          "backtest_slippage_pct": {
+            "type": "number",
+            "title": "Backtest Slippage Pct",
+            "default": 0.25
+          },
+          "reference_source": {
+            "type": "string",
+            "title": "Reference Source",
+            "default": ""
+          },
+          "enough_to_calibrate": {
+            "type": "boolean",
+            "title": "Enough To Calibrate",
+            "default": false
+          },
+          "min_for_calibration": {
+            "type": "integer",
+            "title": "Min For Calibration",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "title": "FillSummary"
+      },
       "FilterOptionOut": {
         "properties": {
           "id": {
@@ -2673,6 +2887,33 @@
           "ok"
         ],
         "title": "FormulaValidateResponse"
+      },
+      "ForwardReview": {
+        "properties": {
+          "red_spells": {
+            "items": {
+              "$ref": "#/components/schemas/SpellReview"
+            },
+            "type": "array",
+            "title": "Red Spells",
+            "default": []
+          },
+          "fills": {
+            "$ref": "#/components/schemas/FillSummary",
+            "default": {
+              "rows": [],
+              "buys": 0,
+              "sells": 0,
+              "unmeasured": 0,
+              "backtest_slippage_pct": 0.25,
+              "reference_source": "",
+              "enough_to_calibrate": false,
+              "min_for_calibration": 30
+            }
+          }
+        },
+        "type": "object",
+        "title": "ForwardReview"
       },
       "FrozenFormulaOut": {
         "properties": {
@@ -3363,6 +3604,39 @@
             "type": "string",
             "title": "Notes",
             "default": ""
+          },
+          "stop_raises": {
+            "items": {
+              "$ref": "#/components/schemas/StopRaise"
+            },
+            "type": "array",
+            "title": "Stop Raises",
+            "default": []
+          },
+          "data_notes": {
+            "type": "string",
+            "title": "Data Notes",
+            "default": ""
+          },
+          "decision_notes": {
+            "type": "string",
+            "title": "Decision Notes",
+            "default": ""
+          },
+          "execution_notes": {
+            "type": "string",
+            "title": "Execution Notes",
+            "default": ""
+          },
+          "shadow_exit_all": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShadowExitAll"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3451,6 +3725,21 @@
             "type": "string",
             "title": "Notes",
             "default": ""
+          },
+          "data_notes": {
+            "type": "string",
+            "title": "Data Notes",
+            "default": ""
+          },
+          "decision_notes": {
+            "type": "string",
+            "title": "Decision Notes",
+            "default": ""
+          },
+          "execution_notes": {
+            "type": "string",
+            "title": "Execution Notes",
+            "default": ""
           }
         },
         "type": "object",
@@ -3524,6 +3813,20 @@
         "title": "NoiseFloor",
         "description": "How much CAGR spread random formulas produce on the SAME data.\n\nThe reference every optimised result must be read against: an improvement\nsmaller than this is indistinguishable from luck."
       },
+      "PartBAdvanceRequest": {
+        "properties": {
+          "accept_price_issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Accept Price Issues",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "PartBAdvanceRequest"
+      },
       "PartBRunRequest": {
         "properties": {
           "universe_ids": {
@@ -3576,6 +3879,14 @@
           "regime": {
             "type": "string",
             "title": "Regime"
+          },
+          "stop_raises": {
+            "items": {
+              "$ref": "#/components/schemas/StopRaise"
+            },
+            "type": "array",
+            "title": "Stop Raises",
+            "default": []
           },
           "capital_basis": {
             "anyOf": [
@@ -4096,6 +4407,52 @@
         "title": "PositionValue",
         "description": "Per-position valuation. Cost basis is qty x entry_price \u2014 both must be set."
       },
+      "PriceIssue": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "last_bar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Bar"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "held": {
+            "type": "boolean",
+            "title": "Held",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "status"
+        ],
+        "title": "PriceIssue",
+        "description": "A holding or top-ranked name whose price is not a final, current close."
+      },
       "RegimeDecision": {
         "properties": {
           "index": {
@@ -4187,6 +4544,11 @@
             "title": "Ratified Index",
             "default": true
           },
+          "ratified_filter": {
+            "type": "boolean",
+            "title": "Ratified Filter",
+            "default": true
+          },
           "week_matches_cycle": {
             "type": "boolean",
             "title": "Week Matches Cycle",
@@ -4234,6 +4596,19 @@
             },
             "type": "array",
             "title": "Pending Exit",
+            "default": []
+          },
+          "red_action": {
+            "type": "string",
+            "title": "Red Action",
+            "default": "exit_all"
+          },
+          "stop_raises": {
+            "items": {
+              "$ref": "#/components/schemas/StopRaise"
+            },
+            "type": "array",
+            "title": "Stop Raises",
             "default": []
           }
         },
@@ -4683,6 +5058,56 @@
             },
             "type": "array",
             "title": "Candidates"
+          },
+          "price_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Session"
+          },
+          "session_behind": {
+            "type": "boolean",
+            "title": "Session Behind",
+            "default": false
+          },
+          "price_issues": {
+            "items": {
+              "$ref": "#/components/schemas/PriceIssue"
+            },
+            "type": "array",
+            "title": "Price Issues",
+            "default": []
+          },
+          "universe_not_fresh": {
+            "type": "integer",
+            "title": "Universe Not Fresh",
+            "default": 0
+          },
+          "accepted_price_issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Accepted Price Issues",
+            "default": []
+          },
+          "ratified_config": {
+            "type": "boolean",
+            "title": "Ratified Config",
+            "default": true
+          },
+          "config_problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Config Problems",
+            "default": []
           }
         },
         "type": "object",
@@ -4742,6 +5167,77 @@
         ],
         "title": "SelectedBuy"
       },
+      "ShadowExitAll": {
+        "properties": {
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowHolding"
+            },
+            "type": "array",
+            "title": "Holdings",
+            "default": []
+          },
+          "value_at_friday_close": {
+            "type": "number",
+            "title": "Value At Friday Close",
+            "default": 0.0
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ShadowExitAll",
+        "description": "X3 RED weeks (19 Dec 2026): what the pre-v2.6 rule would have done \u2014\nsell every holding at Monday's open. Logged so X3 and exit-all can be\ncompared on live RED spells (see forward_review_service)."
+      },
+      "ShadowHolding": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qty"
+          },
+          "friday_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Friday Close"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol"
+        ],
+        "title": "ShadowHolding"
+      },
       "SkippedCandidate": {
         "properties": {
           "symbol": {
@@ -4774,6 +5270,228 @@
           "reason"
         ],
         "title": "SkippedCandidate"
+      },
+      "SpellHolding": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qty"
+          },
+          "exit_all_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit All Price"
+          },
+          "exit_all_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit All Date"
+          },
+          "exit_all_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit All Value"
+          },
+          "x3_state": {
+            "type": "string",
+            "title": "X3 State",
+            "default": ""
+          },
+          "x3_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X3 Price"
+          },
+          "x3_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X3 Value"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol"
+        ],
+        "title": "SpellHolding"
+      },
+      "SpellReview": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "red_weeks": {
+            "type": "integer",
+            "title": "Red Weeks"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "problem": {
+            "type": "string",
+            "title": "Problem",
+            "default": ""
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/SpellHolding"
+            },
+            "type": "array",
+            "title": "Holdings",
+            "default": []
+          },
+          "exit_all_value": {
+            "type": "number",
+            "title": "Exit All Value",
+            "default": 0.0
+          },
+          "x3_value": {
+            "type": "number",
+            "title": "X3 Value",
+            "default": 0.0
+          },
+          "x3_minus_exit_all": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X3 Minus Exit All"
+          },
+          "x3_minus_exit_all_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X3 Minus Exit All Pct"
+          },
+          "exit_all_net": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit All Net"
+          },
+          "x3_net": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X3 Net"
+          },
+          "net_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Difference"
+          },
+          "net_difference_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Difference Pct"
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis",
+            "default": "PROVISIONAL. Gross = market value at the two realisations. Net = sale costs and after-tax parking yield included; capital-gains tax and re-entry timing left out. Not decision-grade."
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "red_weeks",
+          "status",
+          "complete"
+        ],
+        "title": "SpellReview"
       },
       "StepEnvelope_ExitFlagsOutput_": {
         "properties": {
@@ -5409,6 +6127,63 @@
           "failed"
         ],
         "title": "StepStatus"
+      },
+      "StopRaise": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "friday_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Friday Close"
+          },
+          "old_stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Stop"
+          },
+          "new_stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Stop"
+          },
+          "raised": {
+            "type": "boolean",
+            "title": "Raised",
+            "default": false
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol"
+        ],
+        "title": "StopRaise",
+        "description": "X3 (Spec v2.6): one holding's stop on a RED week.\n\nnew_stop = max(old stop, Friday close x (1 - RED_TIGHTEN_PCT)), rounded down\nto the price tick. `raised` is False when the old stop is already higher\n(stops are never lowered) or when there was no Friday close to work from."
       },
       "SweepRecord": {
         "properties": {

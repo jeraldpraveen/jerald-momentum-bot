@@ -40,6 +40,20 @@ def _md_row(e: JournalEntry) -> str:
     stops = "Y" if e.stops_verified else ("N" if e.stops_verified is False else "—")
     raised = "; ".join(f"{r.symbol} {r.old_stop}→{r.new_stop}" for r in e.stop_raises)
     notes = f"X3 stops raised: {raised}. {e.notes}".strip() if raised else e.notes
+    extra = []
+    if e.shadow_exit_all is not None:
+        sh = e.shadow_exit_all
+        unpriced = [h.symbol for h in sh.holdings if h.value is None]
+        extra.append(f"Exit-all shadow: would sell {len(sh.holdings)} "
+                     f"(Rs {sh.value_at_friday_close:,.0f} at Friday close"
+                     + (f"; no Friday price for {', '.join(unpriced)}, total incomplete"
+                        if unpriced else "") + ")")
+    for label, text in (("Data", e.data_notes), ("Decision", e.decision_notes),
+                        ("Execution", e.execution_notes)):
+        if text:
+            extra.append(f"{label}: {text}")
+    if extra:
+        notes = "; ".join(([notes] if notes else []) + extra)
     return (
         f"| {e.date} | {e.cycle_id} | **{e.regime}** | {_cell(holdings)} | {_cell(exits)} "
         f"| {_cell(buys)} | {_cell(strikes)} | {e.unfilled_slots} | {stops} "

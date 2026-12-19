@@ -570,17 +570,25 @@ Tests and the type-generation step:
 
 ```powershell
 cd src/backend
-py -3.14 -m pytest -q                              # 856 tests, ~8 minutes
-py -3.14 -m pytest -q --cov=app --cov-report=term-missing   # backend is at 100%
+py -3.14 -m pytest -q                              # ~1,000 tests, ~9 minutes
+py -3.14 -m pytest -q --cov=app --cov-report=term-missing   # backend ≈ 99% (not enforced)
 py -3.14 -m pytest -q -rx                          # also lists any recorded caveats (none today)
 py -3.14 scripts/export_openapi.py                 # dump the OpenAPI schema
 
 cd src/frontend
 npm run gen:api                     # regenerate TS types from the backend OpenAPI
-npm test                            # 56 tests (vitest)
-npm run test:coverage               # the v2.3 UI is gated at 100%
+npm test                            # ~70 tests (vitest)
+npm run test:coverage               # ENFORCED: the files listed in vite.config.ts must stay at 100%
 npm run build
 ```
+
+Coverage is a measurement, not the goal. Backend coverage is about 99% and is not enforced:
+the uncovered lines are mostly optional research-backtest branches, and 100% should not be
+expected after adding more of them. The backend forward-review code (19 Dec 2026) and all frontend
+coverage-gated files are fully covered. Add tests where behaviour matters (input validation of research knobs,
+SIP top-up edge cases that move rupees, XIRR edge cases), never just to execute a line. The
+frontend gate in `vite.config.ts` is enforced, so run `npm run test:coverage` before committing
+changes to those files.
 
 Python 3.14, deps in [requirements.txt](requirements.txt).
 

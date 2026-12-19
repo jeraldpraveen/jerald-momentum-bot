@@ -6,12 +6,14 @@ import type {
   BenchmarkOption,
   Cycle,
   CycleSummary,
+  ForwardReview,
   FormulaValidateResponse,
   FrozenFormula,
   FundamentalAssessment,
   Holding,
   IndexCoverage,
   JournalEntry,
+  JournalNotes,
   PortfolioSummary,
   RegimeOptions,
   RunRecord,
@@ -151,7 +153,9 @@ export const api = {
   advanceRiskCaps: () =>
     request<Cycle>("/api/cycles/current/steps/part-d-risk-caps/advance", { method: "POST" }),
 
-  runJournal: (body: { stops_verified: boolean | null; notes: string }) =>
+  getForwardReview: () => request<ForwardReview>("/api/forward-review"),
+
+  runJournal: (body: JournalNotes) =>
     request<Cycle>("/api/cycles/current/steps/part-e/run", {
       method: "POST",
       body: JSON.stringify(body),

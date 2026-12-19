@@ -236,6 +236,19 @@ describe("ScannerPanel — results", () => {
     expect(api.advancePartB).toHaveBeenCalledWith(["AAA", "TMB"]);
   });
 
+  it("shows a market-wide issue and a missing price without a rank or a last bar", async () => {
+    setup(cycle({ output: { ...OUTPUT, price_session: "2026-11-12", session_behind: true,
+                            price_issues: [
+      { symbol: "MARKET", status: "session_behind", last_bar: "2026-11-12", rank: null, held: false },
+      { symbol: "CCC", status: "missing", last_bar: null, rank: 4, held: false },
+    ] }, status: "done" }));
+    await settled();
+
+    expect(screen.getByText(/^MARKET/).textContent)
+      .toBe("MARKET — all prices end before this cycle's Friday, last bar 2026-11-12");
+    expect(screen.getByText(/^CCC/).textContent).toBe("CCC (rank 4) — no price data");
+  });
+
   it("shows the price session and a final-close tick when there are no issues", async () => {
     setup(cycle({ output: { ...OUTPUT, price_session: "2026-11-13", price_issues: [] },
                   status: "done" }));

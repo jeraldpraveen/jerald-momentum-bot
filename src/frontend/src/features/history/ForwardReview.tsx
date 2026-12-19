@@ -1,0 +1,85 @@
+import { useEffect, useState } from "react";
+import { api, ApiRequestError } from "../../api/client";
+import type { ForwardReview as Review } from "../../api/types";
+
+const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(2)}%`);
+const rs = (v: number | null | undefined) =>
+  v == null ? "—" : `${v < 0 ? "−" : ""}₹${Math.abs(Math.round(v)).toLocaleString("en-IN")}`;
+const diff = (v: number | null | undefined, p: number | null | undefined) =>
+  v == null ? "—" : `${rs(v)} (${pct(p)})`;
+
+// Forward review (19 Dec 2026) — evidence from live weeks, never from backtests.
+// 1) Each live X3 RED spell against what exit-all would have done.
+// 2) Live fill slippage against the backtest's assumption.
+export function ForwardReview() {
+  const [data, setData] = useState<Review | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getForwardReview()
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiRequestError ? e.message : String(e)));
+  }, []);
+
+  if (error) return <p className="error-box">Forward review: {error}</p>;
+  if (!data) return <p className="muted">Loading forward review…</p>;
+  const f = data.fills;
+
+  return (
+    <div className="scan-results">
+      <h4 className="jr-head">Forward review — live evidence</h4>
+
+      <h4>X3 vs exit-all, per RED spell — provisional, not decision-grade</h4>
+      <p className="muted">
+        Gross = market value at the two realisations. Net ≈ both sides as cash at the spell end,
+        with sale costs and after-tax parking yield; capital-gains tax and re-entry timing are
+        left out. Use it to observe behaviour, not to say what X3 cost or saved.
+      </p>
+      {data.red_spells.length === 0 ? (
+        <p className="muted">No X3 RED spell in the journal yet. The first RED week starts the record.</p>
+      ) : (
+        <div className="scan-table-wrap">
+          <table className="scan-table">
+            <thead>
+              <tr>
+                <th>Spell</th><th className="num">RED weeks</th><th>Status</th>
+                <th className="num">Exit-all (gross)</th><th className="num">X3 (gross)</th>
+                <th className="num">X3 − exit-all, gross</th>
+                <th className="num">X3 − exit-all, net ≈</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.red_spells.map((s) => (
+                <tr key={s.start}>
+                  <td>{s.start} → {s.end ?? "ongoing"}</td>
+                  <td className="num">{s.red_weeks}</td>
+                  <td title={s.problem || undefined}>
+                    {s.status}{s.complete ? "" : " (incomplete)"}
+                  </td>
+                  <td className="num">{rs(s.exit_all_value)}</td>
+                  <td className="num">{rs(s.x3_value)}</td>
+                  <td className="num">{diff(s.x3_minus_exit_all, s.x3_minus_exit_all_pct)}</td>
+                  <td className="num">{diff(s.net_difference, s.net_difference_pct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h4>Fill quality — directional (your ledger vs a Yahoo reference)</h4>
+      <p>
+        Buys: {f.buys}, average {pct(f.mean_buy_slippage_pct)} versus the Yahoo reference open ·
+        Sells: {f.sells}, average {pct(f.mean_sell_slippage_pct)} adverse ·
+        backtest assumes {pct(f.backtest_slippage_pct)} each way
+        {f.unmeasured > 0 && <> · {f.unmeasured} fill(s) could not be measured</>}
+      </p>
+      {!f.enough_to_calibrate && (
+        <p className="muted">
+          {f.buys + f.sells} fills so far — too few to change the backtest&apos;s assumption
+          (need at least {f.min_for_calibration ?? 30}, and NSE reference prices).
+        </p>
+      )}
+    </div>
+  );
+}

@@ -6,8 +6,9 @@ from fastapi import APIRouter
 
 from ..repositories import journal_repository
 from ..schemas.cycle import Cycle
+from ..schemas.forward_review import ForwardReview
 from ..schemas.journal import JournalEntry, JournalRunRequest
-from ..services import cycle_service, journal_service
+from ..services import cycle_service, forward_review_service, journal_service
 
 router = APIRouter(prefix="/api", tags=["part-e"])
 
@@ -28,3 +29,9 @@ def run_journal(body: JournalRunRequest | None = None) -> Cycle:
 def advance_journal() -> Cycle:
     """Append the row to the durable journal, then move to the Monday plan."""
     return cycle_service.advance_part_e_journal()
+
+
+@router.get("/forward-review", response_model=ForwardReview)
+def forward_review() -> ForwardReview:
+    """Live evidence (read-only): X3 vs exit-all on each RED spell, and fill quality."""
+    return forward_review_service.review()

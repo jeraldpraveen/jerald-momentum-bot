@@ -38,9 +38,30 @@ class JournalStrikeout(BaseModel):
     reasons: list[str] = []          # cited reasons
 
 
+class ShadowHolding(BaseModel):
+    symbol: str
+    qty: Optional[int] = None
+    friday_close: Optional[float] = None
+    value: Optional[float] = None    # qty x Friday close
+
+
+class ShadowExitAll(BaseModel):
+    """X3 RED weeks (19 Dec 2026): what the pre-v2.6 rule would have done —
+    sell every holding at Monday's open. Logged so X3 and exit-all can be
+    compared on live RED spells (see forward_review_service)."""
+
+    holdings: list[ShadowHolding] = []
+    value_at_friday_close: float = 0.0
+    note: str = ""
+
+
 class JournalRunRequest(BaseModel):
     stops_verified: Optional[bool] = None   # Y/N — the one manual field
     notes: str = ""
+    # Forward-record quality (19 Dec 2026): keep the three kinds apart.
+    data_notes: str = ""             # wrong / late / missing data this week
+    decision_notes: str = ""         # a rule misapplied or a judgement call
+    execution_notes: str = ""        # last Monday's orders: slips, partial fills, misses
 
 
 class JournalEntry(BaseModel):
@@ -63,6 +84,10 @@ class JournalEntry(BaseModel):
     stops_verified: Optional[bool] = None
     notes: str = ""
     stop_raises: list[StopRaise] = []    # X3 RED weeks: stops raised that Friday
+    data_notes: str = ""
+    decision_notes: str = ""
+    execution_notes: str = ""
+    shadow_exit_all: Optional[ShadowExitAll] = None   # X3 RED weeks only
 
 
 class JournalOutput(BaseModel):

@@ -253,3 +253,10 @@ def test_holdings_can_be_read_replaced_valued_and_looked_up(world):
     found = _ok(client.get("/api/holdings/lookup", params={"symbol": "alpha"}))
     assert (found["symbol"], found["found"], found["sector"]) == ("ALPHA", True, "Auto")
     assert found["sleeve"] == "MIDSMALLCAP400" and found["last_close"] > 0
+
+
+def test_the_forward_review_endpoint_answers_before_any_red_spell(world):
+    review = _ok(client.get("/api/forward-review"))
+    assert review["red_spells"] == []
+    assert review["fills"]["backtest_slippage_pct"] == 0.25
+    assert "Yahoo" in review["fills"]["reference_source"]

@@ -594,7 +594,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Advance Part B */
+        /**
+         * Advance Part B
+         * @description Advance to Part C. Refused (409 price_data_not_final) while a holding or
+         *     buy-window name has a non-final price, unless every such symbol is accepted.
+         */
         post: operations["advance_part_b_api_cycles_current_steps_part_b_advance_post"];
         delete?: never;
         options?: never;
@@ -813,6 +817,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forward-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forward Review
+         * @description Live evidence (read-only): X3 vs exit-all on each RED spell, and fill quality.
+         */
+        get: operations["forward_review_api_forward_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cycles/current/steps/phase3/run": {
         parameters: {
             query?: never;
@@ -1012,6 +1036,17 @@ export interface components {
              * @default true
              */
             apply_technical_veto: boolean;
+            /**
+             * Red Action
+             * @default tighten
+             * @enum {string}
+             */
+            red_action: "tighten" | "exit_all";
+            /**
+             * Red Tighten Pct
+             * @default 10
+             */
+            red_tighten_pct: number;
             /**
              * Fetch Prices
              * @default true
@@ -1224,6 +1259,80 @@ export interface components {
              */
             reason: string;
         };
+        /** FillRow */
+        FillRow: {
+            /** Symbol */
+            symbol: string;
+            /** Side */
+            side: string;
+            /** Date */
+            date?: string | null;
+            /** Fill */
+            fill: number;
+            /** Reference */
+            reference?: number | null;
+            /**
+             * Reference Kind
+             * @default
+             */
+            reference_kind: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Slippage Pct */
+            slippage_pct?: number | null;
+            /** Charges Pct */
+            charges_pct?: number | null;
+        };
+        /** FillSummary */
+        FillSummary: {
+            /**
+             * Rows
+             * @default []
+             */
+            rows: components["schemas"]["FillRow"][];
+            /**
+             * Buys
+             * @default 0
+             */
+            buys: number;
+            /**
+             * Sells
+             * @default 0
+             */
+            sells: number;
+            /** Mean Buy Slippage Pct */
+            mean_buy_slippage_pct?: number | null;
+            /** Mean Sell Slippage Pct */
+            mean_sell_slippage_pct?: number | null;
+            /**
+             * Unmeasured
+             * @default 0
+             */
+            unmeasured: number;
+            /**
+             * Backtest Slippage Pct
+             * @default 0.25
+             */
+            backtest_slippage_pct: number;
+            /**
+             * Reference Source
+             * @default
+             */
+            reference_source: string;
+            /**
+             * Enough To Calibrate
+             * @default false
+             */
+            enough_to_calibrate: boolean;
+            /**
+             * Min For Calibration
+             * @default 30
+             */
+            min_for_calibration: number;
+        };
         /** FilterOptionOut */
         FilterOptionOut: {
             /** Id */
@@ -1254,6 +1363,27 @@ export interface components {
              * @default false
              */
             frozen: boolean;
+        };
+        /** ForwardReview */
+        ForwardReview: {
+            /**
+             * Red Spells
+             * @default []
+             */
+            red_spells: components["schemas"]["SpellReview"][];
+            /**
+             * @default {
+             *       "rows": [],
+             *       "buys": 0,
+             *       "sells": 0,
+             *       "unmeasured": 0,
+             *       "backtest_slippage_pct": 0.25,
+             *       "reference_source": "",
+             *       "enough_to_calibrate": false,
+             *       "min_for_calibration": 30
+             *     }
+             */
+            fills: components["schemas"]["FillSummary"];
         };
         /**
          * FrozenFormulaOut
@@ -1588,6 +1718,27 @@ export interface components {
              * @default
              */
             notes: string;
+            /**
+             * Stop Raises
+             * @default []
+             */
+            stop_raises: components["schemas"]["StopRaise"][];
+            /**
+             * Data Notes
+             * @default
+             */
+            data_notes: string;
+            /**
+             * Decision Notes
+             * @default
+             */
+            decision_notes: string;
+            /**
+             * Execution Notes
+             * @default
+             */
+            execution_notes: string;
+            shadow_exit_all?: components["schemas"]["ShadowExitAll"] | null;
         };
         /** JournalHolding */
         JournalHolding: {
@@ -1626,6 +1777,21 @@ export interface components {
              * @default
              */
             notes: string;
+            /**
+             * Data Notes
+             * @default
+             */
+            data_notes: string;
+            /**
+             * Decision Notes
+             * @default
+             */
+            decision_notes: string;
+            /**
+             * Execution Notes
+             * @default
+             */
+            execution_notes: string;
         };
         /** JournalStrikeout */
         JournalStrikeout: {
@@ -1680,6 +1846,14 @@ export interface components {
              */
             spread: number;
         };
+        /** PartBAdvanceRequest */
+        PartBAdvanceRequest: {
+            /**
+             * Accept Price Issues
+             * @default []
+             */
+            accept_price_issues: string[];
+        };
         /** PartBRunRequest */
         PartBRunRequest: {
             /** Universe Ids */
@@ -1717,6 +1891,11 @@ export interface components {
             as_of: string;
             /** Regime */
             regime: string;
+            /**
+             * Stop Raises
+             * @default []
+             */
+            stop_raises: components["schemas"]["StopRaise"][];
             /** Capital Basis */
             capital_basis?: number | null;
             /**
@@ -1942,6 +2121,25 @@ export interface components {
             risk?: number | null;
         };
         /**
+         * PriceIssue
+         * @description A holding or top-ranked name whose price is not a final, current close.
+         */
+        PriceIssue: {
+            /** Symbol */
+            symbol: string;
+            /** Status */
+            status: string;
+            /** Last Bar */
+            last_bar?: string | null;
+            /** Rank */
+            rank?: number | null;
+            /**
+             * Held
+             * @default false
+             */
+            held: boolean;
+        };
+        /**
          * RegimeDecision
          * @description At-a-glance summary of Part A, surfaced at the top of the cycle file.
          */
@@ -1994,6 +2192,11 @@ export interface components {
              */
             ratified_index: boolean;
             /**
+             * Ratified Filter
+             * @default true
+             */
+            ratified_filter: boolean;
+            /**
              * Week Matches Cycle
              * @default true
              */
@@ -2020,6 +2223,16 @@ export interface components {
              * @default []
              */
             pending_exit: string[];
+            /**
+             * Red Action
+             * @default exit_all
+             */
+            red_action: string;
+            /**
+             * Stop Raises
+             * @default []
+             */
+            stop_raises: components["schemas"]["StopRaise"][];
         };
         /** RegimeGateRunRequest */
         RegimeGateRunRequest: {
@@ -2216,6 +2429,38 @@ export interface components {
             eligible_count: number;
             /** Candidates */
             candidates: components["schemas"]["ScannerCandidate"][];
+            /** Price Session */
+            price_session?: string | null;
+            /**
+             * Session Behind
+             * @default false
+             */
+            session_behind: boolean;
+            /**
+             * Price Issues
+             * @default []
+             */
+            price_issues: components["schemas"]["PriceIssue"][];
+            /**
+             * Universe Not Fresh
+             * @default 0
+             */
+            universe_not_fresh: number;
+            /**
+             * Accepted Price Issues
+             * @default []
+             */
+            accepted_price_issues: string[];
+            /**
+             * Ratified Config
+             * @default true
+             */
+            ratified_config: boolean;
+            /**
+             * Config Problems
+             * @default []
+             */
+            config_problems: string[];
         };
         /** SelectedBuy */
         SelectedBuy: {
@@ -2241,6 +2486,40 @@ export interface components {
              */
             weight_pct: number;
         };
+        /**
+         * ShadowExitAll
+         * @description X3 RED weeks (19 Dec 2026): what the pre-v2.6 rule would have done —
+         *     sell every holding at Monday's open. Logged so X3 and exit-all can be
+         *     compared on live RED spells (see forward_review_service).
+         */
+        ShadowExitAll: {
+            /**
+             * Holdings
+             * @default []
+             */
+            holdings: components["schemas"]["ShadowHolding"][];
+            /**
+             * Value At Friday Close
+             * @default 0
+             */
+            value_at_friday_close: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** ShadowHolding */
+        ShadowHolding: {
+            /** Symbol */
+            symbol: string;
+            /** Qty */
+            qty?: number | null;
+            /** Friday Close */
+            friday_close?: number | null;
+            /** Value */
+            value?: number | null;
+        };
         /** SkippedCandidate */
         SkippedCandidate: {
             /** Symbol */
@@ -2259,6 +2538,83 @@ export interface components {
             sleeve: string;
             /** Reason */
             reason: string;
+        };
+        /** SpellHolding */
+        SpellHolding: {
+            /** Symbol */
+            symbol: string;
+            /** Qty */
+            qty?: number | null;
+            /** Exit All Price */
+            exit_all_price?: number | null;
+            /** Exit All Date */
+            exit_all_date?: string | null;
+            /** Exit All Value */
+            exit_all_value?: number | null;
+            /**
+             * X3 State
+             * @default
+             */
+            x3_state: string;
+            /** X3 Price */
+            x3_price?: number | null;
+            /** X3 Value */
+            x3_value?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** SpellReview */
+        SpellReview: {
+            /** Start */
+            start: string;
+            /** End */
+            end?: string | null;
+            /** Red Weeks */
+            red_weeks: number;
+            /** Status */
+            status: string;
+            /** Complete */
+            complete: boolean;
+            /**
+             * Problem
+             * @default
+             */
+            problem: string;
+            /**
+             * Holdings
+             * @default []
+             */
+            holdings: components["schemas"]["SpellHolding"][];
+            /**
+             * Exit All Value
+             * @default 0
+             */
+            exit_all_value: number;
+            /**
+             * X3 Value
+             * @default 0
+             */
+            x3_value: number;
+            /** X3 Minus Exit All */
+            x3_minus_exit_all?: number | null;
+            /** X3 Minus Exit All Pct */
+            x3_minus_exit_all_pct?: number | null;
+            /** Exit All Net */
+            exit_all_net?: number | null;
+            /** X3 Net */
+            x3_net?: number | null;
+            /** Net Difference */
+            net_difference?: number | null;
+            /** Net Difference Pct */
+            net_difference_pct?: number | null;
+            /**
+             * Basis
+             * @default PROVISIONAL. Gross = market value at the two realisations. Net = sale costs and after-tax parking yield included; capital-gains tax and re-entry timing left out. Not decision-grade.
+             */
+            basis: string;
         };
         /** StepEnvelope[ExitFlagsOutput] */
         StepEnvelope_ExitFlagsOutput_: {
@@ -2409,6 +2765,34 @@ export interface components {
          * @enum {string}
          */
         StepStatus: "pending" | "in_progress" | "done" | "skipped" | "failed";
+        /**
+         * StopRaise
+         * @description X3 (Spec v2.6): one holding's stop on a RED week.
+         *
+         *     new_stop = max(old stop, Friday close x (1 - RED_TIGHTEN_PCT)), rounded down
+         *     to the price tick. `raised` is False when the old stop is already higher
+         *     (stops are never lowered) or when there was no Friday close to work from.
+         */
+        StopRaise: {
+            /** Symbol */
+            symbol: string;
+            /** Friday Close */
+            friday_close?: number | null;
+            /** Old Stop */
+            old_stop?: number | null;
+            /** New Stop */
+            new_stop?: number | null;
+            /**
+             * Raised
+             * @default false
+             */
+            raised: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** SweepRecord */
         SweepRecord: {
             /** Sweep Id */
@@ -3840,7 +4224,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PartBAdvanceRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -3849,6 +4237,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cycle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4106,6 +4503,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cycle"];
+                };
+            };
+        };
+    };
+    forward_review_api_forward_review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardReview"];
                 };
             };
         };

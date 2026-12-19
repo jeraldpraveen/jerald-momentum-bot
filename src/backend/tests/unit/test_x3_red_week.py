@@ -145,6 +145,10 @@ def test_red_week_runs_audit_skips_buys_and_plans_gtt_changes(
     entry = cyc.steps.part_e_journal.output.entry
     assert entry.regime == "RED" and entry.buys == []
     assert [r.symbol for r in entry.stop_raises] == ["AAA"]
+    # The exit-all shadow (19 Dec 2026): every holding, valued at the Friday close.
+    shadow = entry.shadow_exit_all
+    assert shadow is not None and {h.symbol for h in shadow.holdings} == {"AAA", "BBB"}
+    assert all(h.friday_close is not None for h in shadow.holdings)
     cycle_service.advance_part_e_journal(now=now_ist)
 
     plan = phase3_service.run(Phase3RunRequest(), now_ist=now_ist).steps.phase3_plan.output
@@ -162,3 +166,28 @@ def test_old_rule_still_available(isolated, monkeypatch, now_ist):
     cyc = cycle_service.advance_part_a(now=now_ist)
     assert cyc.outcome == "red_terminated"
     assert set(_stops(isolated)[1].values()) == {"PENDING_EXIT"}
+
+
+def test_plan_stop_raises_handles_no_holdings_and_a_name_with_no_price(monkeypatch):
+    assert regime_gate_service.plan_stop_raises(
+        pd.DataFrame({"symbol": ["A"], "stop_price": [1.0], "status": ["EXITED"]}), FRIDAY) == []
+    monkeypatch.setattr(regime_gate_service.stock_prices, "get_prices", lambda *a, **k: {})
+    [r] = regime_gate_service.plan_stop_raises(
+        pd.DataFrame({"symbol": ["A"], "stop_price": [80.0], "status": ["ACTIVE"]}), FRIDAY)
+    assert not r.raised and r.old_stop == 80.0 and "no price data" in r.note
+
+
+def test_the_monday_plan_warns_about_a_stop_that_could_not_be_raised(
+        isolated, x3, journal_paths, monkeypatch, now_ist):
+    _setup(monkeypatch, aaa_end=FRIDAY - dt.timedelta(days=3))         # AAA stale: not raised
+    cycle_service.create_cycle(week_end=FRIDAY, now=now_ist)   # the data ends on FRIDAY
+    regime_gate_service.run(now_ist=now_ist)
+    cycle_service.advance_part_a(now=now_ist)
+    scanner_service.run(PartBRunRequest(universe_ids=["holdings"]), now_ist=now_ist)
+    cycle_service.advance_part_b(now=now_ist, accept_price_issues=["AAA"])
+    exit_flags_service.run(now_ist=now_ist)
+    cycle_service.advance_part_c(now=now_ist)
+    journal_service.run(JournalRunRequest(stops_verified=True), now_ist=now_ist)
+    cycle_service.advance_part_e_journal(now=now_ist)
+    plan = phase3_service.run(Phase3RunRequest(), now_ist=now_ist).steps.phase3_plan.output
+    assert any(w.startswith("AAA:") and "NOT raised" in w for w in plan.warnings)

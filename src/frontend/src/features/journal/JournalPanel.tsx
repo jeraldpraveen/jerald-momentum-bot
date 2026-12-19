@@ -18,6 +18,10 @@ export function JournalPanel({ cycle, onCycleChange }: Props) {
 
   const [stops, setStops] = useState<boolean | null>(out?.entry.stops_verified ?? null);
   const [notes, setNotes] = useState(out?.entry.notes ?? "");
+  // Forward-record quality: three kinds of problem kept apart (19 Dec 2026).
+  const [dataNotes, setDataNotes] = useState(out?.entry.data_notes ?? "");
+  const [decisionNotes, setDecisionNotes] = useState(out?.entry.decision_notes ?? "");
+  const [executionNotes, setExecutionNotes] = useState(out?.entry.execution_notes ?? "");
   const [busy, setBusy] = useState<null | "run" | "advance">(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,17 +29,25 @@ export function JournalPanel({ cycle, onCycleChange }: Props) {
     if (!out) return;
     setStops(out.entry.stops_verified);
     setNotes(out.entry.notes);
+    setDataNotes(out.entry.data_notes ?? "");
+    setDecisionNotes(out.entry.decision_notes ?? "");
+    setExecutionNotes(out.entry.execution_notes ?? "");
   }, [out?.entry.logged_at]);
 
   const pending = !!out &&
-    (stops !== out.entry.stops_verified || notes !== out.entry.notes);
+    (stops !== out.entry.stops_verified || notes !== out.entry.notes ||
+     dataNotes !== (out.entry.data_notes ?? "") ||
+     decisionNotes !== (out.entry.decision_notes ?? "") ||
+     executionNotes !== (out.entry.execution_notes ?? ""));
 
   async function act(kind: "run" | "advance") {
     setBusy(kind);
     setError(null);
     try {
       onCycleChange(kind === "run"
-        ? await api.runJournal({ stops_verified: stops, notes })
+        ? await api.runJournal({ stops_verified: stops, notes, data_notes: dataNotes,
+                                 decision_notes: decisionNotes,
+                                 execution_notes: executionNotes })
         : await api.advanceJournal());
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : String(e));
@@ -70,6 +82,26 @@ export function JournalPanel({ cycle, onCycleChange }: Props) {
                  onChange={(ev) => setNotes(ev.target.value)} />
         </label>
       </div>
+      <div className="scan-filters">
+        <label>
+          <span>Data problems</span>
+          <input value={dataNotes} disabled={advanced}
+                 placeholder="late, wrong or missing data this week — or leave blank"
+                 onChange={(ev) => setDataNotes(ev.target.value)} />
+        </label>
+        <label>
+          <span>Decision mistakes</span>
+          <input value={decisionNotes} disabled={advanced}
+                 placeholder="a rule misapplied or overridden — or leave blank"
+                 onChange={(ev) => setDecisionNotes(ev.target.value)} />
+        </label>
+        <label>
+          <span>Execution slips (last Monday)</span>
+          <input value={executionNotes} disabled={advanced}
+                 placeholder="missed / partial / late fills, wrong qty — or leave blank"
+                 onChange={(ev) => setExecutionNotes(ev.target.value)} />
+        </label>
+      </div>
 
       <div className="panel-actions">
         <button className={pending ? "primary" : ""}
@@ -101,6 +133,15 @@ export function JournalPanel({ cycle, onCycleChange }: Props) {
             {e.unfilled_slots > 0 && <> · {e.unfilled_slots} slot(s) in cash</>}
             {out?.committed && <> · <b className="v-pass">committed</b></>}
           </div>
+
+          {e.shadow_exit_all && (
+            <p className="stale-hint">
+              Exit-all shadow: the old rule would sell all {e.shadow_exit_all.holdings.length}{" "}
+              holdings at Monday&apos;s open (₹
+              {e.shadow_exit_all.value_at_friday_close.toLocaleString("en-IN")} at Friday close).
+              Logged so X3 and exit-all can be compared on live RED spells (History → Forward review).
+            </p>
+          )}
 
           <div className="cap-grid">
             <div>

@@ -371,6 +371,56 @@ export interface JournalEntry {
   final_portfolio_size: number;
   stops_verified: boolean | null;
   notes: string;
+  // Forward-record quality (19 Dec 2026). Optional so older rows still load.
+  data_notes?: string;
+  decision_notes?: string;
+  execution_notes?: string;
+  shadow_exit_all?: ShadowExitAll | null;
+}
+
+// X3 RED weeks: what exit-all would have sold at Monday's open.
+export interface ShadowExitAll {
+  holdings: { symbol: string; qty: number | null; friday_close: number | null;
+              value: number | null }[];
+  value_at_friday_close: number;
+  note: string;
+}
+
+export interface JournalNotes {
+  stops_verified: boolean | null;
+  notes: string;
+  data_notes: string;
+  decision_notes: string;
+  execution_notes: string;
+}
+
+// --- Forward review (19 Dec 2026): live evidence, read-only ---
+export interface SpellHolding {
+  symbol: string; qty: number | null;
+  exit_all_price: number | null; exit_all_date: string | null; exit_all_value: number | null;
+  x3_state: string; x3_price: number | null; x3_value: number | null; note: string;
+}
+export interface SpellReview {
+  start: string; end: string | null; red_weeks: number; status: string; complete: boolean;
+  problem?: string;
+  holdings: SpellHolding[]; exit_all_value: number; x3_value: number;
+  x3_minus_exit_all: number | null; x3_minus_exit_all_pct: number | null;
+  exit_all_net?: number | null; x3_net?: number | null;
+  net_difference?: number | null; net_difference_pct?: number | null;
+  basis?: string;
+}
+export interface FillRow {
+  symbol: string; side: string; date: string | null; fill: number; reference: number | null;
+  reference_kind: string; reason: string; slippage_pct: number | null; charges_pct: number | null;
+}
+export interface ForwardReview {
+  red_spells: SpellReview[];
+  fills: {
+    rows: FillRow[]; buys: number; sells: number;
+    mean_buy_slippage_pct: number | null; mean_sell_slippage_pct: number | null;
+    unmeasured: number; backtest_slippage_pct: number;
+    reference_source?: string; enough_to_calibrate?: boolean; min_for_calibration?: number;
+  };
 }
 
 export interface JournalOutput {

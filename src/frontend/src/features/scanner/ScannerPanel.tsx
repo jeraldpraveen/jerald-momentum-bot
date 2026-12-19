@@ -50,9 +50,10 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
   // Research mode (19 Dec 2026): only the ratified universes with no sector or
   // price filter, as of the cycle's Friday, can be advanced. Anything else is a
   // preview, and its inputs are locked unless this is switched on.
-  const [research, setResearch] = useState<boolean>(
-    (out?.config_problems ?? []).length > 0);
-  const preview = !!out && out.ratified_config === false;
+  // Same rule as the server: a scan is ratified exactly when it has no problems.
+  const configProblems = out?.config_problems ?? [];
+  const [research, setResearch] = useState<boolean>(configProblems.length > 0);
+  const preview = configProblems.length > 0;
   // Live-data safety: advancing needs every price issue fixed (re-run) or accepted.
   const issues = out?.price_issues ?? [];
   const [accepted, setAccepted] = useState(false);
@@ -225,7 +226,7 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
                   <li key={i.symbol}>
                     {i.symbol}
                     {i.held ? " (held)" : i.rank != null ? ` (rank ${i.rank})` : ""}
-                    {" — "}{ISSUE_TEXT[i.status] ?? i.status}
+                    {" — "}{ISSUE_TEXT[i.status]}
                     {i.last_bar ? `, last bar ${i.last_bar}` : ""}
                   </li>
                 ))}
@@ -266,7 +267,7 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
 
           {!advanced && preview && (
             <p className="stale-hint">
-              Research preview — cannot be advanced: {(out.config_problems ?? []).join("; ")}.
+              Research preview — cannot be advanced: {configProblems.join("; ")}.
               Turn research mode off and re-run.
             </p>
           )}
