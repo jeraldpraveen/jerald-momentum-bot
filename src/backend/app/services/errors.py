@@ -59,6 +59,15 @@ class PriceDataNotFinal(DomainError):
     http_status = 409
 
 
+class ConfigNotRatified(DomainError):
+    """Advance refused: the step was run on a setup outside the Rulebook
+    (another index, filter, universe, screener filter or date). Such a run is
+    a research preview; re-run on the ratified setup to act on it."""
+
+    code = "config_not_ratified"
+    http_status = 409
+
+
 class PlanConflict(DomainError):
     """The Monday plan would both sell and buy the same symbol."""
 

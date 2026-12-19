@@ -30,9 +30,16 @@ from app.services import (
     scanner_service, technical_service,
 )
 from app.services.errors import (
-    CycleClosed, CycleConflict, CycleNotFound, NoActiveCycle, StepNotReady,
+    ConfigNotRatified, CycleClosed, CycleConflict, CycleNotFound, NoActiveCycle, StepNotReady,
 )
-from tests.conftest import green_data, red_data
+from app.integrations.market_data import WeeklyIndexData
+from tests.conftest import green_data, make_weekly, red_data
+
+
+def old_green_data():
+    """An index feed that stops on 4 Oct 2024 — older than any test cycle."""
+    return WeeklyIndexData(weekly=make_weekly(np.linspace(100, 200, 40), end="2024-10-04"),
+                           source="test")
 from tests.unit.test_fundamental_service import CANDIDATES, HELD, at_step4  # noqa: F401
 from tests.unit.test_journal_service import at_step7, journal_paths  # noqa: F401
 from tests.unit.test_phase3_service import at_step8  # noqa: F401
@@ -270,12 +277,16 @@ def test_caveat_reopening_a_red_week_does_not_unmark_the_ledger(isolated, monkey
 # cycle accepts it without a warning.
 def test_the_gate_flags_a_decision_made_on_an_older_week_than_the_cycle(isolated, monkeypatch,
                                                                        now_ist):
-    monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data", lambda *a, **k: green_data())
+    monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data",
+                        lambda *a, **k: old_green_data())
     cyc = cycle_service.create_cycle(now=now_ist)                # cycle 2026-07-17
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
 
-    assert out.week_end < cyc.cycle_id                           # the test data ends in 2024
+    assert out.week_end < cyc.cycle_id                           # this feed ends in 2024
     assert any("older" in a.lower() or "stale" in a.lower() for a in out.actions)
+    # Since 19 Dec 2026 such a verdict cannot be advanced at all.
+    with pytest.raises(ConfigNotRatified, match="not this cycle's week"):
+        cycle_service.advance_part_a(now=now_ist)
 
 
 # =============================================================================
@@ -792,15 +803,16 @@ def test_a_ledger_with_the_wrong_columns_is_never_written(isolated):
 
 def test_the_gate_is_quiet_when_it_judged_the_cycles_own_week(isolated, monkeypatch, now_ist):
     monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data", lambda *a, **k: green_data())
-    cycle_service.create_cycle(week_end=dt.date(2024, 10, 4), now=now_ist)   # the data's last week
+    cycle_service.create_cycle(week_end=dt.date(2026, 7, 17), now=now_ist)   # the data's last week
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
 
-    assert out.week_end == "2024-10-04" and out.week_matches_cycle is True
+    assert out.week_end == "2026-07-17" and out.week_matches_cycle is True
     assert not any("STALE GATE" in a or "WEEK MISMATCH" in a for a in out.actions)
 
 
 def test_a_stale_gate_names_both_weeks(isolated, monkeypatch, now_ist):
-    monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data", lambda *a, **k: green_data())
+    monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data",
+                        lambda *a, **k: old_green_data())
     cycle_service.create_cycle(now=now_ist)
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
 
@@ -822,12 +834,12 @@ def test_a_back_dated_cycle_is_not_decided_on_newer_candles_silently(isolated, m
 def test_a_second_run_in_the_same_week_is_matched_on_its_date_not_its_suffix(
         isolated, monkeypatch, now_ist):
     monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data", lambda *a, **k: green_data())
-    cycle_service.create_cycle(week_end=dt.date(2024, 10, 4), now=now_ist)
+    cycle_service.create_cycle(week_end=dt.date(2026, 7, 17), now=now_ist)
     cycle_service.close_current_cycle(now=now_ist)
-    second = cycle_service.create_cycle(week_end=dt.date(2024, 10, 4), now=now_ist)
+    second = cycle_service.create_cycle(week_end=dt.date(2026, 7, 17), now=now_ist)
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
 
-    assert second.cycle_id == "2024-10-04.2" and out.week_matches_cycle is True
+    assert second.cycle_id == "2026-07-17.2" and out.week_matches_cycle is True
 
 
 def test_the_scan_defaults_to_the_rulebook_indices_everywhere(at_part_b, monkeypatch, now_ist):  # noqa: F811

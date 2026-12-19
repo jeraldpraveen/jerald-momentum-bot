@@ -137,10 +137,15 @@ performance at that size (see Phase 5).
       "known weakness" tests now assert the fixes.
 - [ ] First live use: the Friday 26 Dec 2026 ritual, started after 18:00 IST (Strategy.md Phase 2).
 
-## Phase 3: Lock the live configuration
+## Phase 3: Lock the live configuration (done 19 Dec 2026)
 
-- [ ] The live ritual allows only the ratified index, filter and formula; alternatives only in a
-      separate research mode.
+- [x] Step 1 can be advanced only on NIFTY 500 + Supertrend (1, 2.5), judging the cycle's own
+      week. Anything else is a research preview (409 `config_not_ratified`).
+- [x] Step 2 can be advanced only on MidSmallcap 400 + Microcap 250, with no sector or price filter
+      and an as-of date not before the cycle's Friday.
+- [x] The screens lock these inputs unless "Research mode" is ticked. A preview shows why it
+      cannot be advanced, and switching research mode off restores the ratified setup.
+- [x] Tests: backend 998 passed; frontend 69 passed (new Step 1 panel tests); build OK.
 
 ## Phase 4: Decide the drawdown limit (owner's decision)
 
@@ -170,3 +175,80 @@ performance at that size (see Phase 5).
 - [ ] Ledger changes as reversible events; reconcile screen when reopening a committed step.
 - [ ] Stress: delisting at 25% / 50% loss, harsher stop fills, tax tracked per purchase lot,
       cash-in-transit delays.
+
+---
+
+## Review checklist: 20 weak spots (external review, 19 Dec 2026)
+
+Status as of 19 Dec 2026. "→ Phase n" points to where the work is tracked above.
+
+**Recommended order:** (1) freeze parameters; (2) stale-data and final-close enforcement;
+(3) no same-symbol SELL/BUY; (4) enforce the ratified live configuration; (5) cash, execution
+and capacity modelling; (6) rebuild event and sector data; (7) forward shadow testing;
+(8) reassess X3 only after a future RED spell. No parameter changes while live-reliability
+issues remain open.
+
+### Done
+- [x] **6. Intraday cache could hold a provisional closing bar.** Bars downloaded before 18:00 IST
+      are provisional; the rate limit can't carry them past 18:00; Step 2 shows
+      "final close ✓" or blocks. → Phase 2
+- [x] **7. A failed refresh silently returned stale prices.** Each symbol is now fresh / provisional /
+      stale / download_failed / missing; Step 2 blocks on any holding or top-15 issue unless it is
+      explicitly accepted, and the acceptance is journalled. → Phase 2
+- [x] **18. The UI exposed research controls too freely.** Steps 1 and 2 advance only on the
+      ratified setup (index, filter, the cycle's own week, universes, no screener filters, date);
+      alternatives need research mode and are previews only. → Phase 3
+- [x] **8. Pending-exit names could reappear as buys.** Every held symbol (ACTIVE + PENDING_EXIT)
+      is excluded from buys; the Monday plan fails hard on a SELL/BUY conflict. → Phase 2
+
+### In progress
+- [ ] **1. Historical sample is exhausted** (182 trials; 2020–26 already seen).
+  - [x] Parameters frozen from 19 Dec 2026. → Phase 1
+  - [x] New ideas must be declared before observation (`research/honest_backtest_plan.md`).
+  - [ ] Forward-only shadow period running (→ Phase 6). Adopt nothing on another 2006–2026 backtest alone.
+### Open
+- [ ] **2. X3 failed its own risk rule** (−59.3% vs exit-all −53.3%; exit-all also won under H4).
+      Set the drawdown limit first; paper-track X3 and exit-all side by side through future RED
+      spells; keep exit-all, or declare a new test, if X3 breaches the limit. → Phase 4
+- [ ] **3. The honest universe is rebuilt, not historical NSE membership.** Get archived NSE index
+      lists where possible; keep `nse_dyn` as a robustness test; label results "reconstructed
+      universe"; compare the two separately. → Later
+- [ ] **4. Sector classification is missing or inaccurate.** Point-in-time industry mapping from
+      NSE/BSE; unknown sectors as a separate bucket for sensitivity only; the sector cap should
+      fail visibly when a classification is uncertain. → Later
+- [ ] **5. Live data (Yahoo) differs from backtest data (NSE bhavcopy).** One source for live and
+      research ranking; reconciliation tests per source; block Friday advancement on an
+      unexpected source or data age. → Later
+- [ ] **9. Delisting assumptions are optimistic.** Scenarios: last close, −25%, −50%, zero, frozen
+      for set periods; report loss sensitivity separately; write a live emergency procedure for
+      a suspension or no bid. → Later (stress)
+- [ ] **10. Monday-open execution is too ideal.** Volume-based capacity; cap participation at 1–5%
+      of opening volume; opening-gap scenarios and partial fills; re-run at the real expected
+      capital; compare planned with executable quantity. → Phase 5
+- [ ] **11. Stop fills are approximate.** Intraday bars for candidates during the forward test;
+      record actual broker stop status and fills; stress fills at stop / open / gap low / gap low
+      plus extra slippage; a crash-week penalty. → Phase 6, Later (stress)
+- [ ] **12. The corporate-action veto is only partly backtested.** Point-in-time event store with
+      announcement timestamps; classify events by the written rules; require citation and
+      completion date; backtest only events visible before Friday. → Later
+- [ ] **13. The technical veto is unstable across periods.** Keep it frozen; don't remove or simplify
+      it on historical results alone; record each veto's forward hit rate, affected returns and
+      missed rebounds; re-evaluate only after a large forward sample. → Phase 6
+- [ ] **14. The backtest tax model is simplified.** Baseline and stress tax models; the actual
+      investor tax profile; tax lots tracked per purchase (top-ups); report pre-tax, current-tax
+      and pessimistic-tax cases. → Later (stress)
+- [ ] **15. "After tax" may still differ from practical returns.** Parking fund NAV and redemption
+      timing; record real transfers during shadow operation; cash-in-transit days; actual, not
+      intended, cash. → Later (stress), Phase 6
+- [ ] **16. Little live proof** (3 journal weeks). Complete the shadow ladder; keep every
+      disagreement and execution deviation; separate decision, data and execution quality in the
+      journal; a minimum sample including a RED period before adding capital. → Phase 6
+- [ ] **17. Capacity beyond Rs 10 L is unproven.** Re-run at Rs 10 L, 50 L, 1 Cr and the expected
+      maximum; volume participation and market impact; set a maximum deployable capital. → Phase 5
+- [ ] **19. Reopening a cycle can leave committed ledger changes.** Ledger changes as reversible
+      events; separate `ledger_version` and `cycle_version`; a rollback/reconcile screen when
+      reopening a committed step. → Later
+- [ ] **20. Data privacy.** The real ledger and journal are tracked in git.
+  - [x] GitHub repo confirmed private (19 Dec 2026); local backup verified (`BACKUP_DATA`).
+  - [ ] Decide whether to move live state out of the repo (anonymised examples only, encrypted
+        backup). Removing files from git history is a one-way step: plan it separately.

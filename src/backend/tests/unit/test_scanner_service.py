@@ -11,7 +11,7 @@ from app.schemas.common import StepStatus
 from app.schemas.scanner import PartBRunRequest, ScannerFilters
 from app.services import cycle_service, regime_gate_service, scanner_service
 from app.domain import scoring_formula
-from app.services.errors import FormulaFrozen, PriceDataNotFinal, StepNotReady
+from app.services.errors import ConfigNotRatified, FormulaFrozen, PriceDataNotFinal, StepNotReady
 from tests.conftest import green_data
 
 # (symbol, sector) for the seeded holdings universe used by these tests.
@@ -243,3 +243,34 @@ def test_accepted_price_issues_are_written_into_the_journal_notes():
         "gap up; Accepted non-final prices: TMB (stale)"
     scan.accepted_price_issues = []
     assert journal_service._with_price_note("gap up", cyc) == "gap up"
+
+
+# --- ratified live setup (19 Dec 2026) -------------------------------------------
+
+@pytest.mark.parametrize("kw, why", [
+    ({"universe_ids": ["holdings", "nifty50"]}, "universe"),
+    ({"filters": ScannerFilters(sectors=["Banking"])}, "sector filter"),
+    ({"filters": ScannerFilters(price_max=500.0)}, "price filter"),
+    ({"filters": ScannerFilters(as_of=dt.date(2026, 7, 10))}, "before this cycle's Friday"),
+])
+def test_a_scan_outside_the_rulebook_setup_is_a_preview_that_cannot_advance(
+        at_part_b, monkeypatch, now_ist, kw, why):
+    _patch_prices(monkeypatch, _all_priced())
+    body = PartBRunRequest(**{"universe_ids": ["holdings"], **kw})
+    out = scanner_service.run(body, now_ist=now_ist).steps.part_b_scanner.output
+    assert out.ratified_config is False and any(why in p for p in out.config_problems)
+
+    with pytest.raises(ConfigNotRatified, match=why):
+        cycle_service.advance_part_b(now=now_ist)
+
+    scanner_service.run(PartBRunRequest(universe_ids=["holdings"]), now_ist=now_ist)
+    assert cycle_service.advance_part_b(now=now_ist).current_step == "part_c_exit_flags"
+
+
+def test_the_real_lock_names_the_rulebook_universes(monkeypatch):
+    monkeypatch.setattr(config, "RATIFIED_UNIVERSE_IDS", config.DEFAULT_UNIVERSE_IDS)
+    problems = scanner_service.config_problems(["holdings"], ScannerFilters(),
+                                               dt.date(2026, 7, 17), "2026-07-17")
+    assert problems == ["universe is not the ratified NIFTY MIDSMALLCAP 400 + NIFTY MICROCAP 250"]
+    assert scanner_service.config_problems(["microcap250", "midsmall400"], ScannerFilters(),
+                                           dt.date(2026, 7, 18), "2026-07-17") == []

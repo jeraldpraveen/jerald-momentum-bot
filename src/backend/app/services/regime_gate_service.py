@@ -112,6 +112,13 @@ def _compute_output(
             "before acting."
         )
 
+    ratified_filter = filt.id == config.get_filter_option(None).id
+    if not ratified_filter:
+        actions.append(
+            f"UNTESTED GATE — {filt.label} is not the ratified regime filter "
+            f"({config.get_filter_option(None).label}). This run is a research preview "
+            "and cannot be advanced.")
+
     # The gate must be judging the week this cycle is FOR. If the index feed is
     # behind, the verdict describes an earlier week and must not pass for this
     # week's decision without saying so.
@@ -193,6 +200,7 @@ def _compute_output(
         indicator=filt.indicator,
         data_source=data.source,
         ratified_index=ratified_index,
+        ratified_filter=ratified_filter,
         week_matches_cycle=week_matches_cycle,
         previous_regime=previous_regime,
         reentry_required=reentry_required,

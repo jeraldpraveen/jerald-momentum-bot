@@ -81,7 +81,7 @@ def test_tightened_stop_is_ten_percent_below_rounded_down_to_tick():
 
 def test_red_preview_proposes_raises_and_writes_nothing(isolated, x3, monkeypatch, now_ist):
     _setup(monkeypatch)
-    cycle_service.create_cycle(now=now_ist)
+    cycle_service.create_cycle(week_end=FRIDAY, now=now_ist)   # the data ends on FRIDAY
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
 
     assert out.regime == "RED" and out.red_action == "tighten"
@@ -97,7 +97,7 @@ def test_red_preview_proposes_raises_and_writes_nothing(isolated, x3, monkeypatc
 
 def test_red_advance_raises_stops_keeps_holdings_and_continues(isolated, x3, monkeypatch, now_ist):
     _setup(monkeypatch)
-    cycle_service.create_cycle(now=now_ist)
+    cycle_service.create_cycle(week_end=FRIDAY, now=now_ist)   # the data ends on FRIDAY
     regime_gate_service.run(now_ist=now_ist)
     cyc = cycle_service.advance_part_a(now=now_ist)
 
@@ -110,7 +110,7 @@ def test_red_advance_raises_stops_keeps_holdings_and_continues(isolated, x3, mon
 
 def test_a_stale_price_never_moves_a_stop(isolated, x3, monkeypatch, now_ist):
     _setup(monkeypatch, aaa_end=FRIDAY - dt.timedelta(days=3))
-    cycle_service.create_cycle(now=now_ist)
+    cycle_service.create_cycle(week_end=FRIDAY, now=now_ist)   # the data ends on FRIDAY
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
     r = {x.symbol: x for x in out.stop_raises}
     assert not r["AAA"].raised and "NOT raised" in r["AAA"].note
@@ -129,7 +129,7 @@ def test_raise_stops_only_ever_raises():
 def test_red_week_runs_audit_skips_buys_and_plans_gtt_changes(
         isolated, x3, journal_paths, monkeypatch, now_ist):
     _setup(monkeypatch)
-    cycle_service.create_cycle(now=now_ist)
+    cycle_service.create_cycle(week_end=FRIDAY, now=now_ist)   # the data ends on FRIDAY
     regime_gate_service.run(now_ist=now_ist)
     cycle_service.advance_part_a(now=now_ist)
     scanner_service.run(PartBRunRequest(universe_ids=["holdings"]), now_ist=now_ist)
@@ -157,7 +157,7 @@ def test_red_week_runs_audit_skips_buys_and_plans_gtt_changes(
 def test_old_rule_still_available(isolated, monkeypatch, now_ist):
     """RED_ACTION = "exit_all" (conftest default for other tests) sells everything."""
     _setup(monkeypatch)
-    cycle_service.create_cycle(now=now_ist)
+    cycle_service.create_cycle(week_end=FRIDAY, now=now_ist)   # the data ends on FRIDAY
     regime_gate_service.run(now_ist=now_ist)
     cyc = cycle_service.advance_part_a(now=now_ist)
     assert cyc.outcome == "red_terminated"

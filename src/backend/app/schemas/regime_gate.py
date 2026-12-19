@@ -73,6 +73,9 @@ class RegimeGateOutput(BaseModel):
     # False when the gate was run on an index other than the ratified one
     # (Spec v2.3: NIFTY 500) — a decision the backtests never covered.
     ratified_index: bool = True
+    # False when the gate was run on a filter other than the ratified one
+    # (Supertrend 1, 2.5). Since 19 Dec 2026 such a run is a preview only.
+    ratified_filter: bool = True
     # False when the candle the gate judged is not for the cycle's own week —
     # the index feed is behind (or the cycle is dated to another week).
     week_matches_cycle: bool = True

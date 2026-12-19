@@ -31,6 +31,8 @@ export interface RegimeGateOutput {
   data_source: string;
   // False when the gate ran on an index other than the ratified one (v2.3).
   ratified_index?: boolean;
+  // False when the gate ran on a filter other than the ratified one (19 Dec 2026).
+  ratified_filter?: boolean;
   // False when the candle judged is not for the cycle's own week (stale feed).
   week_matches_cycle?: boolean;
   previous_regime: Regime | null;
@@ -133,6 +135,9 @@ export interface ScannerOutput {
   price_issues?: PriceIssue[];
   universe_not_fresh?: number;
   accepted_price_issues?: string[];
+  // Ratified live setup (19 Dec 2026): false = a research preview, cannot advance.
+  ratified_config?: boolean;
+  config_problems?: string[];
 }
 
 // A holding or buy-window name whose price is not a final, current close.

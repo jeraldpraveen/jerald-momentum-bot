@@ -93,6 +93,11 @@ class ScannerOutput(BaseModel):
     price_issues: list[PriceIssue] = []
     universe_not_fresh: int = 0           # all non-fresh names in the universe (info)
     accepted_price_issues: list[str] = []
+    # Ratified live setup (19 Dec 2026): False when the scan used another
+    # universe, a sector or price filter, or a date before the cycle's Friday.
+    # Such a scan is a research preview and cannot be advanced.
+    ratified_config: bool = True
+    config_problems: list[str] = []
 
 
 class UniverseOptionOut(BaseModel):

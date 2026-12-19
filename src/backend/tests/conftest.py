@@ -21,6 +21,14 @@ def _pre_x3_red_rule(monkeypatch):
     monkeypatch.setattr(config, "RED_ACTION", "exit_all")
 
 
+@pytest.fixture(autouse=True)
+def _ritual_scans_the_holdings_universe(monkeypatch):
+    """Ritual tests scan the 'holdings' universe (no NSE download). The live lock
+    on Step 2 (19 Dec 2026) is pointed at it here; tests of the lock itself set
+    RATIFIED_UNIVERSE_IDS back to the real default."""
+    monkeypatch.setattr(config, "RATIFIED_UNIVERSE_IDS", ("holdings",))
+
+
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
     """Point every persistence path at a throwaway dir + seed 2 ACTIVE holdings."""
@@ -41,7 +49,13 @@ def isolated(tmp_path, monkeypatch):
     return tmp_path
 
 
-def make_weekly(closes, spread_pct=0.01):
+# The last candle is the Friday of the `now_ist` fixture (Mon 20 Jul 2026), so a
+# gate run in a test judges the cycle's own week — since 19 Dec 2026 a gate on
+# any other week cannot be advanced.
+TEST_LAST_FRIDAY = "2026-07-17"
+
+
+def make_weekly(closes, spread_pct=0.01, end=TEST_LAST_FRIDAY):
     closes = np.asarray(closes, dtype=float)
     return pd.DataFrame(
         {
@@ -50,7 +64,7 @@ def make_weekly(closes, spread_pct=0.01):
             "low": closes * (1 - spread_pct),
             "close": closes,
         },
-        index=pd.date_range("2024-01-05", periods=len(closes), freq="W-FRI"),
+        index=pd.date_range(end=end, periods=len(closes), freq="W-FRI"),
     )
 
 

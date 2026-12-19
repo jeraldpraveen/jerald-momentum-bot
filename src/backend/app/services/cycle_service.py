@@ -15,7 +15,7 @@ from ..repositories import ledger_repository as ledger
 from ..schemas.common import StepStatus
 from ..schemas.cycle import GREEN_STEP_ORDER, Cycle, CycleSteps, StepId
 from .errors import (CycleClosed, CycleConflict, CycleNotFound, NoActiveCycle,
-                     PriceDataNotFinal, StepNotReady)
+                     ConfigNotRatified, PriceDataNotFinal, StepNotReady)
 
 
 def _now() -> dt.datetime:
@@ -135,6 +135,22 @@ def advance_part_a(now: dt.datetime | None = None) -> Cycle:
 
     part_a = _ready_to_advance(cycle, StepId.PART_A_REGIME_GATE,
                                "Run Part A and get a result before advancing.")
+    # Ratified live setup (19 Dec 2026): only the Rulebook gate, judging this
+    # cycle's own week, can be acted on. Anything else was a preview.
+    out = part_a.output
+    problems = []
+    if not out.ratified_index:
+        problems.append(f"index {out.index_label} is not the ratified index")
+    if not getattr(out, "ratified_filter", True):
+        problems.append(f"filter {out.filter_label} is not the ratified filter")
+    if not out.week_matches_cycle:
+        problems.append(f"the candle judged ({out.week_end}) is not this cycle's week")
+    if problems:
+        raise ConfigNotRatified(
+            "This gate result is a research preview and cannot be advanced: "
+            + "; ".join(problems) + ". Re-run on the ratified setup "
+            f"({config.get_index_option(None).label}, {config.get_filter_option(None).label}).",
+            problems=problems)
 
     if part_a.output.regime == "RED" and part_a.output.red_action == "tighten":
         # X3 (Spec v2.6): commit the raised stops now (advance is the commit
@@ -187,6 +203,13 @@ def advance_part_b(now: dt.datetime | None = None,
 
     step = _ready_to_advance(cycle, StepId.PART_B_SCANNER,
                              "Run the Jerald scoring and get a result before advancing.")
+    problems = getattr(step.output, "config_problems", []) or []
+    if problems:
+        raise ConfigNotRatified(
+            "This scan is a research preview and cannot be advanced: " + "; ".join(problems)
+            + ". Re-run Step 2 on the ratified setup (default universes, no sector or price "
+              "filter, as of this cycle's Friday or later).",
+            problems=problems)
     issues = getattr(step.output, "price_issues", []) or []
     need = sorted({i.symbol for i in issues})
     missing = [s for s in need if s not in set(accept_price_issues or [])]

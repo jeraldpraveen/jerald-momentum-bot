@@ -16,10 +16,11 @@ from app.backtest import runs
 from app.main import app, create_app
 from app.schemas.backtest import RunRecord, RunStatus
 from app.services import (
-    fundamental_service, holdings_service, regime_gate_service, risk_caps_service,
+    cycle_service, fundamental_service, holdings_service, regime_gate_service, risk_caps_service,
     scanner_service,
 )
-from tests.conftest import green_data
+from app.integrations.market_data import WeeklyIndexData
+from tests.conftest import green_data, make_weekly
 from tests.unit.test_backtest_data import bt_dirs  # noqa: F401
 from tests.unit.test_scanner_service import _ohlcv
 
@@ -35,8 +36,16 @@ def world(isolated, monkeypatch):
     """A week in which every data source answers, and answers the same way."""
     monkeypatch.setattr(config, "JOURNAL_JSONL", isolated / "journal.jsonl")
     monkeypatch.setattr(config, "JOURNAL_MD", isolated / "journal.md")
-    monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data",
-                        lambda *a, **k: green_data())
+    # The index data ends on the current cycle's own Friday (a gate on another
+    # week cannot be advanced), every price in this world is final whatever the
+    # time of day the suite runs, and these scans use the real ratified universes.
+    def _index(*a, **k):
+        friday = cycle_service.get_current_cycle().cycle_id.split(".")[0]
+        return WeeklyIndexData(weekly=make_weekly(np.linspace(100, 200, 40), end=friday),
+                               source="test")
+    monkeypatch.setattr(regime_gate_service, "fetch_weekly_index_data", _index)
+    monkeypatch.setattr(scanner_service.stock_prices, "_final_mark", lambda now: None)
+    monkeypatch.setattr(config, "RATIFIED_UNIVERSE_IDS", config.DEFAULT_UNIVERSE_IDS)
 
     names = [*HELD, *FRESH]
     rng = np.random.default_rng(11)
@@ -131,7 +140,7 @@ def test_a_green_week_through_every_step(world):
     assert adv["current_step"] == "part_b_scanner"
 
     # Step 2 — scoring (frozen formula)
-    ran, adv = _run_and_advance("part-b", {"universe_ids": ["holdings"]})
+    ran, adv = _run_and_advance("part-b", {"universe_ids": list(config.DEFAULT_UNIVERSE_IDS)})
     scan = ran["steps"]["part_b_scanner"]["output"]
     assert scan["total"] == 5 and scan["eligible_count"] == 5
     assert adv["current_step"] == "part_c_exit_flags"

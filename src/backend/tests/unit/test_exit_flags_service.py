@@ -8,7 +8,7 @@ from app import config
 from app.schemas.common import StepStatus
 from app.schemas.scanner import PartBRunRequest
 from app.services import cycle_service, exit_flags_service, regime_gate_service, scanner_service
-from app.services.errors import StepNotReady
+from app.services.errors import ConfigNotRatified, StepNotReady
 from tests.conftest import green_data
 from tests.unit.test_scanner_service import HOLDINGS, _ohlcv, _patch_prices, _seed_holdings
 
@@ -96,6 +96,14 @@ def test_a_holding_outside_the_scan_filter_is_kept_and_reported_as_not_audited(
     scanner_service.run(PartBRunRequest(universe_ids=["holdings"],
                                         filters=ScannerFilters(sectors=["Banking"])),
                         now_ist=now_ist)
+    # Since 19 Dec 2026 a filtered scan is a preview and cannot be advanced ...
+    with pytest.raises(ConfigNotRatified, match="sector filter"):
+        cycle_service.advance_part_b(now=now_ist)
+    # ... but Step 3 keeps its own guard for a cycle saved before the lock.
+    from app.repositories import cycles_repository as repo
+    cyc = cycle_service.get_current_cycle()
+    cyc.steps.part_b_scanner.output.config_problems = []
+    repo.save(cyc)
     cycle_service.advance_part_b(now=now_ist)
     out = exit_flags_service.run(now_ist=now_ist).steps.part_c_exit_flags.output
 

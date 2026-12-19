@@ -8,7 +8,7 @@ import pytest
 from app.repositories import cycles_repository as repo
 from app.schemas.common import StepStatus
 from app.services import cycle_service, regime_gate_service
-from app.services.errors import StepNotReady
+from app.services.errors import ConfigNotRatified, StepNotReady
 from tests.conftest import green_data, recovery_data, red_data
 
 
@@ -224,3 +224,29 @@ def test_a_green_week_carries_no_parking_instruction(isolated, monkeypatch, now_
     cycle_service.create_cycle(now=now_ist)
     out = regime_gate_service.run(now_ist=now_ist).steps.part_a_regime_gate.output
     assert not any("park" in a.lower() for a in out.actions)
+
+
+# --- ratified live setup (19 Dec 2026) -------------------------------------------
+
+@pytest.mark.parametrize("index_id, filter_id, why", [
+    ("nifty50", None, "index"),
+    (None, "always_green", "filter"),
+    (None, "ema_200", "filter"),
+])
+def test_a_gate_on_another_index_or_filter_is_a_preview_that_cannot_advance(
+        isolated, monkeypatch, now_ist, index_id, filter_id, why):
+    _patch(monkeypatch, green_data())
+    cycle_service.create_cycle(now=now_ist)
+    out = regime_gate_service.run(index_id=index_id, filter_id=filter_id,
+                                  now_ist=now_ist).steps.part_a_regime_gate.output
+    assert (out.ratified_index and out.ratified_filter) is False
+    assert any(a.startswith("UNTESTED GATE") for a in out.actions)
+
+    with pytest.raises(ConfigNotRatified) as err:
+        cycle_service.advance_part_a(now=now_ist)
+    assert why in err.value.message
+    assert cycle_service.get_current_cycle().current_step == "part_a_regime_gate"
+
+    # Re-running on the ratified setup clears the lock.
+    regime_gate_service.run(now_ist=now_ist)
+    assert cycle_service.advance_part_a(now=now_ist).current_step == "part_b_scanner"

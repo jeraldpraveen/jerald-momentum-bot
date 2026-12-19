@@ -69,6 +69,9 @@ function setup(c: Cycle = cycle()) {
   return { onCycleChange, ...view };
 }
 
+/** Switch research mode on: the only way to change universe, filters or date. */
+const researchOn = () => fireEvent.click(screen.getByLabelText(/Research mode/));
+
 /** Flush the mount-time fetches so later assertions see settled state. */
 const settled = () => waitFor(() => expect(api.getFrozenFormula).toHaveBeenCalled());
 
@@ -264,6 +267,7 @@ describe("ScannerPanel — results", () => {
     setup(cycle({ output: OUTPUT, status: "done" }));
     await settled();
 
+    researchOn();
     fireEvent.change(screen.getByLabelText("Min price"), { target: { value: "50" } });
 
     expect(screen.getByText("Inputs changed — re-run to refresh the results.")).toBeTruthy();
@@ -276,6 +280,7 @@ describe("ScannerPanel — filters", () => {
     setup();
     await settled();
 
+    researchOn();
     fireEvent.change(screen.getByLabelText("Min price"), { target: { value: "50" } });
     fireEvent.change(screen.getByLabelText("Max price"), { target: { value: "900" } });
     fireEvent.change(screen.getByLabelText("Min price"), { target: { value: "" } });
@@ -291,6 +296,7 @@ describe("ScannerPanel — filters", () => {
     setup();
     await settled();
 
+    researchOn();
     fireEvent.change(screen.getByLabelText("As-of date"), { target: { value: "" } });
     fireEvent.click(screen.getByText("Run scoring"));
 
@@ -350,6 +356,45 @@ describe("ScannerPanel — filters", () => {
     await waitFor(() => expect(api.getUniverseSectors).toHaveBeenCalled());
     expect(screen.queryByLabelText("Auto")).toBeNull();
     expect(screen.getByText("All sectors")).toBeTruthy();
+  });
+});
+
+describe("ScannerPanel — ratified live setup", () => {
+  it("locks universe, filters and date unless research mode is on", async () => {
+    setup();
+    await settled();
+
+    expect((screen.getByLabelText("Min price") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("As-of date") as HTMLInputElement).disabled).toBe(true);
+    researchOn();
+    expect((screen.getByLabelText("Min price") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("offers no advance for a research preview and says why", async () => {
+    setup(cycle({ output: { ...OUTPUT, ratified_config: false,
+                            config_problems: ["a price filter is set"] }, status: "done" }));
+    await settled();
+
+    expect(screen.getByText(/Research preview — cannot be advanced: a price filter is set/))
+      .toBeTruthy();
+    expect(screen.queryByText("Acknowledge & proceed to Portfolio Audit")).toBeNull();
+    // A saved preview opens in research mode, so its inputs can be seen and changed.
+    expect((screen.getByLabelText(/Research mode/) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("turning research mode off resets to the ratified setup", async () => {
+    setup();
+    await settled();
+
+    researchOn();
+    fireEvent.change(screen.getByLabelText("Max price"), { target: { value: "900" } });
+    researchOn();                                   // off again
+    fireEvent.click(screen.getByText("Run scoring"));
+
+    await waitFor(() => expect(api.runPartB).toHaveBeenCalled());
+    const body = api.runPartB.mock.calls[0][0];
+    expect(body.universe_ids).toEqual(["midsmall400", "microcap250"]);
+    expect(body.filters).toEqual({ sectors: [], price_min: null, price_max: null, as_of: TODAY });
   });
 });
 

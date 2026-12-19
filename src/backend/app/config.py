@@ -183,6 +183,9 @@ UNIVERSE_OPTIONS: list[UniverseOption] = [
 # (It used to default to "holdings" — ranking a five-name book against itself,
 # where nothing can ever rank worse than 5 and so no rank exit can fire.)
 DEFAULT_UNIVERSE_IDS: tuple[str, ...] = ("midsmall400", "microcap250")
+# The universes a LIVE scan must use to be advanced (19 Dec 2026). Same as the
+# default; kept separate so the lock can be pointed elsewhere in tests only.
+RATIFIED_UNIVERSE_IDS: tuple[str, ...] = DEFAULT_UNIVERSE_IDS
 
 # Eligibility thresholds (Rulebook).
 LIQUIDITY_FLOOR_CR = 5.0          # median daily traded value >= Rs 5 Cr

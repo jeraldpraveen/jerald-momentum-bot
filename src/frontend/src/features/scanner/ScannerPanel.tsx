@@ -47,6 +47,12 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
   // The shown results become stale the moment any input changes; re-run to refresh.
   const [dirty, setDirty] = useState(false);
   const showResults = !!out && !dirty;
+  // Research mode (19 Dec 2026): only the ratified universes with no sector or
+  // price filter, as of the cycle's Friday, can be advanced. Anything else is a
+  // preview, and its inputs are locked unless this is switched on.
+  const [research, setResearch] = useState<boolean>(
+    (out?.config_problems ?? []).length > 0);
+  const preview = !!out && out.ratified_config === false;
   // Live-data safety: advancing needs every price issue fixed (re-run) or accepted.
   const issues = out?.price_issues ?? [];
   const [accepted, setAccepted] = useState(false);
@@ -102,7 +108,16 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
     }
   }
 
-  const inputsDisabled = advanced || busy !== null;
+  function toggleResearch(on: boolean) {
+    setResearch(on);
+    if (!on) {                          // back to live: the ratified setup only
+      setUniverseIds(DEFAULT_UNIVERSES);
+      setFilters({ sectors: [], price_min: null, price_max: null, as_of: today });
+      setDirty(true);
+    }
+  }
+
+  const inputsDisabled = advanced || busy !== null || !research;
 
   return (
     <>
@@ -138,6 +153,13 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
                  onChange={(e) => changeFilters({ as_of: e.target.value || null })} />
         </label>
       </div>
+
+      <label className="research-toggle">
+        <input type="checkbox" checked={research} disabled={advanced || busy !== null}
+               onChange={(e) => toggleResearch(e.target.checked)} />
+        {" "}Research mode (other universe, sector / price filter or date: preview only,
+        cannot be advanced)
+      </label>
 
       {/* Filters — row 2: stock price range */}
       <div className="scan-filters">
@@ -242,7 +264,13 @@ export function ScannerPanel({ cycle, onCycleChange }: Props) {
             </table>
           </div>
 
-          {!advanced && (
+          {!advanced && preview && (
+            <p className="stale-hint">
+              Research preview — cannot be advanced: {(out.config_problems ?? []).join("; ")}.
+              Turn research mode off and re-run.
+            </p>
+          )}
+          {!advanced && !preview && (
             <div className="panel-actions">
               <button className="primary" onClick={advance}
                       disabled={busy !== null || (issues.length > 0 && !accepted)}>

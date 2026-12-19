@@ -18,6 +18,9 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
   const [options, setOptions] = useState<RegimeOptions | null>(null);
   const [indexId, setIndexId] = useState<string>("");
   const [filterId, setFilterId] = useState<string>("");
+  // Research mode (19 Dec 2026): only the ratified index + filter can be
+  // advanced. Alternatives are previews, chosen only with this switched on.
+  const [research, setResearch] = useState(false);
 
   const gateDecided = step.status === "done" && out !== null;
   const alreadyAdvanced = cycle.current_step !== "part_a_regime_gate";
@@ -45,12 +48,28 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
       const savedFilter = (step.input?.filter_id as string) ?? out?.filter_id;
       setIndexId(savedIndex ?? opts.default_index_id);
       setFilterId(savedFilter ?? opts.default_filter_id);
+      setResearch((!!savedIndex && savedIndex !== opts.default_index_id) ||
+                  (!!savedFilter && savedFilter !== opts.default_filter_id));
     });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function toggleResearch(on: boolean) {
+    setResearch(on);
+    if (!on && options) {               // back to live: the ratified setup only
+      setIndexId(options.default_index_id);
+      setFilterId(options.default_filter_id);
+    }
+  }
+
+  // A result from another index, filter or week is a preview: the server
+  // refuses to advance it, so the button is not offered.
+  const preview = !!out && (out.ratified_index === false || out.ratified_filter === false ||
+                            out.week_matches_cycle === false);
+  const lockedSelect = !options || busy !== null || alreadyAdvanced || !research;
 
   async function act(kind: "run" | "advance") {
     setBusy(kind);
@@ -73,7 +92,7 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
           <span>Index</span>
           <select
             value={indexId}
-            disabled={!options || busy !== null || alreadyAdvanced}
+            disabled={lockedSelect}
             onChange={(e) => setIndexId(e.target.value)}
           >
             {options?.indices.map((o) => (
@@ -95,7 +114,7 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
           <span>Regime filter</span>
           <select
             value={filterId}
-            disabled={!options || busy !== null || alreadyAdvanced}
+            disabled={lockedSelect}
             onChange={(e) => setFilterId(e.target.value)}
           >
             {options?.filters.map((o) => (
@@ -104,6 +123,12 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
               </option>
             ))}
           </select>
+        </label>
+        <label className="research-toggle">
+          <input type="checkbox" checked={research}
+                 disabled={!options || busy !== null || alreadyAdvanced}
+                 onChange={(e) => toggleResearch(e.target.checked)} />
+          {" "}Research mode (other index / filter: preview only, cannot be advanced)
         </label>
       </div>
 
@@ -143,7 +168,13 @@ export function RegimeGatePanel({ cycle, onCycleChange }: Props) {
           {busy === "run" ? "Running…" : gateDecided && !dirty ? "Re-run" : "Run regime check"}
         </button>
 
-        {showResult && gateDecided && !alreadyAdvanced && out && (
+        {showResult && gateDecided && !alreadyAdvanced && out && preview && (
+          <span className="stale-hint">
+            Research preview — not the ratified setup or not this cycle&apos;s week, so it
+            cannot be advanced. Turn research mode off and re-run.
+          </span>
+        )}
+        {showResult && gateDecided && !alreadyAdvanced && out && !preview && (
           <button className="primary" onClick={() => act("advance")} disabled={busy !== null}>
             {out.regime === "GREEN"
               ? "Acknowledge & proceed to Jerald Score"

@@ -79,6 +79,25 @@ def _build_candidates(
     return core_build_candidates(members, prices, compiled, dated), as_of, status, session
 
 
+def config_problems(universe_ids: list[str], filters: ScannerFilters, as_of: dt.date,
+                    week_end: str | None) -> list[str]:
+    """Why a scan is outside the Rulebook setup (empty = ratified). The ranks
+    drive the rank-50 exits and the top-15 buys, so they must come from the
+    ratified universe with no screener filters, as of the cycle's Friday."""
+    problems: list[str] = []
+    ratified = set(config.RATIFIED_UNIVERSE_IDS)
+    if set(universe_ids) != ratified:
+        labels = " + ".join(config.get_universe_option(u).label for u in config.RATIFIED_UNIVERSE_IDS)
+        problems.append(f"universe is not the ratified {labels}")
+    if filters.sectors:
+        problems.append("a sector filter is set")
+    if filters.price_min is not None or filters.price_max is not None:
+        problems.append("a price filter is set")
+    if week_end and as_of.isoformat() < week_end:
+        problems.append(f"as-of date {as_of.isoformat()} is before this cycle's Friday ({week_end})")
+    return problems
+
+
 def price_issues(candidates: list[ScannerCandidate], status: dict[str, str],
                  prices_last: dict[str, str], held: set[str], week_end: str | None,
                  session: dt.date | None) -> tuple[list[PriceIssue], bool]:
@@ -146,6 +165,8 @@ def run(body: PartBRunRequest, now_ist: dt.datetime | None = None) -> Cycle:
         last_bars = status.pop("__last__")
         issues, behind = price_issues(candidates, status, last_bars, held,
                                       gate.week_end if gate else None, session)
+        problems = config_problems(universe_ids, body.filters, as_of,
+                                   gate.week_end if gate else None)
         step.output = ScannerOutput(
             universe_ids=universe_ids,
             universe_label=" + ".join(o.label for o in options),
@@ -159,6 +180,8 @@ def run(body: PartBRunRequest, now_ist: dt.datetime | None = None) -> Cycle:
             session_behind=behind,
             price_issues=issues,
             universe_not_fresh=sum(1 for s in status.values() if s != stock_prices.FRESH),
+            ratified_config=not problems,
+            config_problems=problems,
         )
         step.status = StepStatus.DONE
     except Exception as exc:  # noqa: BLE001
