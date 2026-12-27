@@ -430,6 +430,512 @@ exceeds the maximum capital; that year is reported as the point to stop adding m
 - Tests: a slot case, a same-sector case and a same-microcap case. With the re-fit switched off,
   all three fail (4 names in 3 slots; 2 names in a 1-per-sector cap); with it on, all three pass.
 
+**CAP1 results (run 19 Dec 2026, 20:00–21:43 IST; rule applied exactly as declared + amendments 1–3):**
+
+| Run (1% participation) | CAGR | Worst fall | Unfilled buys | Worst sell (sessions) | Open at end | Caps (10/3/4) |
+|---|---|---|---|---|---|---|
+| ₹10 L, 25 bps | 19.96 | −59.49 | 8.4% | **22** | none | held |
+| ₹10 L, 50 bps | 17.60 | −60.14 | 5.1% | **16** | none | held |
+| ₹50 L, 25 bps | 15.56 | −57.57 | 28.9% | 45 | BBOX | held |
+| ₹50 L, 50 bps | 14.54 | −58.39 | 25.9% | 45 | BBOX | held |
+| ₹1 Cr, 25 bps | 12.52 | −54.10 | 36.4% | 26 | BBOX | held |
+| ₹1 Cr, 50 bps | 12.02 | −53.39 | 34.8% | 45 | BBOX | held |
+| ₹5 Cr, 25 bps | 7.67 | −32.32 | 65.3% | 28 | BBOX | held |
+| ₹5 Cr, 50 bps | 7.27 | −32.92 | 64.3% | 28 | BBOX | held |
+
+MidSmall400 TRI 14.18 (pass line 17.18). Uncapped reference: 19.87–19.88 at every capital.
+2.5% / 5% rows: ₹10 L 19.71 / 20.30; ₹50 L 17.88 / 19.95; ₹1 Cr 16.38 / 17.88; ₹5 Cr 10.18 / 12.52.
+
+- **Verdict under the declared rule: no capital passes, not even ₹10 L.** ₹10 L meets every gate except
+  the sell gate: its worst sale took 22 sessions (16 at 50 bps) against the 5-session limit.
+  By the declared wording, "the strategy has no demonstrated capacity even at ₹10 L".
+- Without the sell gate (information only, NOT the rule): ₹10 L would pass at both slippages (at 50 bps
+  only 0.42 points above the TRI line); ₹50 L fails on CAGR (−4.4 points), unfilled buys (28.9%) and
+  an unfinished sale.
+- Note: the ₹10 L run itself grows to ₹3.5 Cr (25 bps) / ₹2.4 Cr (50 bps) by 2026, so its later years
+  already trade crore-size orders against the real liquidity of those years.
+- Consistency check: results depend only on capital ÷ participation. ₹10 L at 1% equals ₹50 L at 5%
+  (8.41% unfilled, 67 partial buys in both); ₹50 L at 2.5% equals ₹1 Cr at 5%; ₹1 Cr at 1% equals ₹5 Cr at 5%.
+- **SIP path** (`CAP1-SIP-P1` vs `SIP-A-S1`): XIRR after exit tax 14.59% vs 23.13% uncapped (index SIP
+  15.80%); NAV CAGR 12.60 vs 19.57; NAV worst fall −56.94 vs −56.78; unfilled 39.5%; BBOX still being sold
+  at the end. No maximum capital passed, so there is no stop-adding year; the account passed ₹10 L
+  already at the end of 2007 (₹15.3 L).
+- Not yet known: which sales took more than 5 sessions, and why (thin stocks, suspensions, or
+  near-delisting). Only the maximum and the average (1.23 sessions at ₹10 L) are recorded.
+- This is a preliminary upper bound (fills at the open with no intraday impact). No rule changes follow
+  from it, because the rules are frozen.
+
+**CAP1 slow-sales diagnostic (19 Dec 2026, re-runs `CAP1D-*`, identical CAGR/worst fall to CAP1; engine
+now lists every sale over 5 sessions in `capacity.slow_sells`; day-by-day rebuild in
+`research/slow_sales_report.py`, output `research/slow_sales_report.out`):**
+
+₹10 L at 1% had **3 slow sales in 19.5 years** (same 3 at 50 bps):
+
+| Sale | Reason | Sessions (25 / 50 bps) | Cause | Price while selling | Cost vs selling all on trigger day |
+|---|---|---|---|---|---|
+| HUBTOWN, 13 Apr 2009 | stop | 7 / 7 | **lower-circuit lock**: high = low at −5% every day | −26.5% | −13.3% (−₹8.8k) |
+| YAARI, 25 Sep 2018 | stop | 6 / 6 | **lower-circuit lock** (NBFC crash), 7 of 8 days locked | −22.6% | −12.1% (−₹48.6k) |
+| INDOSTAR, 13 Jul 2020 | rank exit | **22 / 16** | **ordinary thin trading**: no locks, gaps or zero-volume days; day value ₹12–40 L vs ₹164 L prior median | −10.4% | −4.1% (−₹19k) |
+
+- No suspensions, missing market days, zero-volume days or delistings in any slow sale; no stock's bars end
+  within 60 days. Removing suspended/delisted cases therefore changes nothing: INDOSTAR alone fails the
+  5-session gate (22 sessions).
+- The 2 circuit-lock cases are real tail liquidity risk, and the model is optimistic there: it lets 1% of
+  the printed volume sell at the locked price; in a real lock a seller may get nothing.
+- Total modelled cost of the slow sales: about ₹76k over 19.5 years (YAARI ≈1% of the portfolio then). Directional only: stop quantities are estimated and lock-day fills are optimistic.
+- ₹50 L: 10 slow sales (7 ordinary thin exits of 6–8 sessions, INDOSTAR 45, HUBTOWN 24). The open BBOX sale
+  is an **end-of-data artifact**: its stop hit on the last day (17 Jul 2026) and needed only 1.2 days of
+  capacity. ₹50 L fails anyway on CAGR and unfilled buys.
+- Reconstruction check: the rebuild matches the engine's sessions and end dates for all ₹10 L sales; for
+  the larger ₹50 L HUBTOWN sale it ends earlier than the engine (quantity is estimated), so the ₹50 L rupee
+  figures are approximate.
+- **CAP1 verdict unchanged** (declared rule). Whether a documented exception (e.g. circuit-locked or
+  thin-liquidity exits) makes ₹10 L acceptable is an owner decision; any stress variant must be declared
+  before it is run.
+
+## CAP2 — Lower-circuit lock sensitivity (declared 19 Dec 2026, revised and approved 20 Dec 2026)
+
+**Question:** can the capacity result tolerate lower-circuit lock reality, when a sale gets zero volume
+until the stock opens?
+
+**Status and limits (binding):**
+- CAP2 is a separate lock-risk sensitivity. It **cannot overturn CAP1**. CAP1's "no capital passes the
+  declared rule" remains the governing result.
+- The aim is to understand lock liquidity, not to create a retroactive ₹10 L exception.
+- No CAP2 parameter may be changed after its results are seen.
+- **Not blind:** CAP2 is declared AFTER the CAP1 slow-sales diagnostic was seen (HUBTOWN and YAARI locks,
+  INDOSTAR 22-session thin exit). Because of INDOSTAR, ₹10 L is expected to fail the overall gate below
+  on the thin-exit leg. The new information is the lock leg.
+
+**Baseline:** CAP1 `CAP1-10L-P1` (₹10 L, 1% of min(day traded value, prior 20-day median), sells capped,
+all frozen rules, 2007-02-02 to 2026-07-17). Buys are unchanged from CAP1.
+
+**Lower-lock proxy (sells only):**
+- A *lower-lock proxy session* is one where high = low and close < the previous close, or volume is zero.
+  This is a strong proxy, not proof of an exchange circuit lock; reports say "lower-circuit proxy".
+- On a proxy session: zero executable sale volume, the position stays exposed, no price improvement assumed.
+  Selling starts on the first unlocked session and continues on each later unlocked session, up to capacity.
+  A re-lock pauses the sale.
+- A stop or rank exit triggered on a proxy session waits; it is not filled at the stop price.
+
+**Slippage (primary CAP2):** flat, as in CAP1: 25 bps, and 50 bps in the stressed run. No time-dependent
+term.
+
+**N, defined exactly:** N = 5. The first unlocked selling session counts as session 1; each later unlocked
+session adds 1; proxy sessions add nothing.
+
+**Measured per sale:** exit reason; trigger date; sessions from trigger to completion; proxy sessions;
+unlocked selling sessions; price path; cost against selling all at the trigger-day fill.
+Sales are tagged **lock** (at least one proxy session) or **thin** (none) and reported separately.
+
+**Grid:** ₹10 L at 1%, at 25 bps and 50 bps (2 runs).
+
+**Pass (each run, all must hold):**
+1. Duration: every sale completes within N = 5 unlocked selling sessions.
+2. End of data: a sale still open at the data endpoint is **incomplete and not eligible for the duration
+   test**, unless it has already used more than N unlocked sessions, which fails gate 1. Its number of
+   available unlocked sessions is reported, and it stays in all portfolio metrics (marked to market).
+3. CAGR at least 3.0 points above the MidSmall400 TRI (≥ 17.18).
+4. CAGR no more than 2.0 points below the matching CAP1 ₹10 L run (≥ 17.96 at 25 bps; ≥ 15.60 at 50 bps).
+5. Worst fall no more than 3.0 points deeper than the matching CAP1 ₹10 L run (≥ −62.49 at 25 bps;
+   ≥ −63.14 at 50 bps), and unfilled buys under 20%.
+6. Position, sector and microcap caps never exceeded on a Monday book (10 / 3 / 4).
+
+**Two verdicts reported:**
+- (a) **Lock-only:** gates 2–6 as written, with gate 1 applied only to lock-tagged sales. All
+  portfolio-level CAGR, worst fall, unfilled-buy and cap metrics are still reported.
+- (b) **Overall:** all gates on all sales.
+
+A capital that can't finish selling within N unlocked sessions after a lock opens fails CAP2.
+
+**CAP2b (optional, separately labelled sensitivity; not part of the primary verdict):** the same 2 runs with
+time-dependent slippage: base on the first unlocked selling session, +10 bps for each further unlocked
+selling session of the same sale (2nd = base + 10, 3rd = base + 20, …), no cap. The +10 bps step has no
+evidence behind it. CAP2b reports the same metrics and verdicts, labelled CAP2b, and never replaces CAP2.
+
+**Revision 1 (20 Dec 2026, after review, before approval, no code or runs):**
+- +10 bps/day moved out of the primary test into the optional CAP2b.
+- "Locked session" renamed "lower-lock proxy".
+- The lock-only verdict and N defined exactly.
+- Unfinished end-of-data sales are not eligible for the duration test, rather than failed.
+
+**Approved 20 Dec 2026 (owner):** CAP2 primary (2 runs) and CAP2b as an optional sensitivity (2 runs).
+CAP2 is a sensitivity study, not evidence for a higher capital limit. CAP1 stays the governing result,
+CAP2 is reported separately, and it can't be turned into a ₹10 L exception. Incomplete end-of-data
+sales stay marked to market.
+
+**Execution details (declared 20 Dec 2026, after approval, before any code or run):**
+- *Proxy judged without look-ahead:* each session is classed from its own bar (high, low, close, volume)
+  and the previous bar's close only.
+- *Trigger, unchanged from CAP1:*
+  - A stop triggers on the first session whose low ≤ the stop price. A proxy session can trigger a stop,
+    because its single printed price is its low.
+  - A rank or RED exit triggers on the Monday after the decision Friday.
+  - A delisting exit is not capacity-limited (as CAP1).
+- *If the trigger session is a proxy session:* nothing sells on it, and the whole position waits for the
+  first unlocked session.
+- *If the trigger session is unlocked:* the CAP1 trigger fill applies (stop: the lower of the stop price
+  and that day's open; rank or RED exit: Monday's open), up to that day's capacity.
+- *Price on the first unlocked selling session after a lock, and every later one:* that session's open,
+  less slippage, the same as CAP1 carry-over sessions. It is never the stop price, the trigger-day price
+  or the lock price.
+- *Capacity on an unlocked session:* the CAP1 rule unchanged: participation % × min(that day's traded value,
+  the 20-session median to the decision Friday). It is zero on a proxy session.
+- *Counting:* proxy sessions count only as `proxy_sessions`. Every unlocked session after the trigger counts
+  as an unlocked selling session (day 1, 2, …), whether or not capacity allowed a share to sell.
+- *CAP2b slippage:* on the k-th unlocked selling session, the reference price is multiplied by
+  (1 − 10 × (k − 1) / 10,000) before the base slippage is taken.
+- *Run ids:* `CAP2-10L-P1`, `CAP2-10L-P1-S50`, `CAP2b-10L-P1`, `CAP2b-10L-P1-S50`.
+
+**CAP2 / CAP2b results (run 20 Dec 2026, 00:08–00:53 IST; rules exactly as declared and approved).
+A sensitivity study only: CAP1 stays the governing result, and this is not evidence for a higher limit.**
+
+| Run (₹10 L, 1%) | CAGR | Worst fall | Unfilled | Lock sales (max unlocked sessions) | Thin sales (max) | Open at end | Caps |
+|---|---|---|---|---|---|---|---|
+| CAP2, 25 bps | 18.89 | −59.49 | 7.2% | 12 (**6**, HUBTOWN) | 76 (**19**, INDOSTAR) | none | held |
+| CAP2, 50 bps | **16.51** | −60.14 | 3.3% | 13 (**6**, HUBTOWN) | 57 (**13**, INDOSTAR) | none | held |
+| CAP2b, 25 bps | 18.32 | −59.50 | 6.4% | 12 (**6**, HUBTOWN) | 75 (**19**, INDOSTAR) | none | held |
+| CAP2b, 50 bps | **16.51** | −60.15 | 3.3% | 13 (**6**, HUBTOWN) | 57 (**13**, INDOSTAR) | none | held |
+
+Gates: TRI + 3 = 17.18; CAGR floor 17.96 (25 bps) / 15.60 (50 bps); worst fall ≥ −62.49 / −63.14; unfilled < 20%.
+
+- **Lock-only verdict: FAIL in all 4 runs.** HUBTOWN (stop, 13 Apr 2009) needed 6 unlocked selling sessions
+  after its 9 proxy sessions (N = 5). At 50 bps, CAGR 16.51 also fails the TRI + 3 gate.
+- **Overall verdict: FAIL in all 4 runs** (also INDOSTAR thin exit, 19 / 13 sessions).
+- At 25 bps the portfolio gates pass (CAGR 18.89, worst fall unchanged, unfilled 7.2%, caps held). The
+  failure is the duration gate.
+- **Cost of the lower-lock proxy:** CAGR 19.96 → 18.89 at 25 bps (−1.07 points); 17.60 → 16.51 at 50 bps
+  (−1.09 points). CAP2b's +10 bps/session costs a further 0.57 points at 25 bps and nothing visible at 50 bps.
+- The proxy found 12–13 lock-tagged sales against CAP1's 2. Most finished on the first unlocked session.
+  The risk is mostly **price collapse while locked**, not slow selling after the lock opens:
+  - CASTEXTECH (rank exit, Jul 2015): 50 proxy sessions; locked at −5% almost daily, 280.70 → 17.15 (−94%).
+  - SHREEASHTA (stop, Nov 2010): 33 proxy sessions, 29.45 → 4.90 (−83%).
+  - Both are real, verified in the NSE bars: no zero-volume days, and high = low on almost every day.
+  - CAP1 sold both at the locked prices; that was optimistic.
+- Not affected by capital: these locks would hold any position size, so they are a strategy tail risk
+  (microcap pump-and-dump style collapses), not a capacity limit.
+
+## TAIL1 — Lower-lock tail risk of full-sized positions (declared 20 Dec 2026, approved 20 Dec 2026 with clarifications 1–2)
+
+**Question:** with the live rule's full-sized positions (no volume cap on buys), how large and how frequent
+are the losses when a position meets a lower-lock proxy on exit?
+
+**Status and limits (binding):**
+- **Diagnostic sensitivity, not validation.** Not blind: SHREEASHTA (≈9% position, −83% after trigger,
+  ≈−7% of the portfolio) and CASTEXTECH are already known from CAP2.
+- TAIL1 quantifies the risk. It can't be used to declare the risk solved, and it changes no rule (frozen
+  since 19 Dec 2026).
+- It has no pass/fail. No TAIL1 setting may be changed after its results are seen.
+- Its results are reported separately from CAP1/CAP2. Full-position and volume-capped results are never
+  mixed: CAP2 remains the volume-capped reading.
+
+**Setup:** ₹10 L, all frozen rules (nse_dyn, NSE prices, X3, 10 names, 20% stop, tax, costs 30 bps),
+2007-02-02 to 2026-07-17.
+- **Buys:** full intended size, no volume cap (the live rule).
+- **Sells:** no volume cap on unlocked sessions.
+- **Lower-lock proxy, exactly as CAP2:** high = low and close < the previous close, or zero volume, judged
+  from that day's bar and the previous close only.
+  - Zero selling on a proxy session; the position stays exposed.
+  - The whole remaining position sells at the open (less slippage) of the first unlocked session.
+  - A stop triggers on the first session whose low ≤ the stop. On an unlocked trigger day it fills at the
+    lower of the stop and that day's open (the gap-through price is executable). On a proxy day it doesn't
+    fill.
+  - A rank exit triggers on the Monday open, and waits if Monday is a proxy session.
+  - Delisting exits are as in CAP1.
+
+**Runs (4):**
+| Id | Lock proxy | Slippage |
+|---|---|---|
+| `TAIL1-CTRL` | off (current backtest model) | 25 bps |
+| `TAIL1-LOCK` | on | 25 bps |
+| `TAIL1-CTRL-S50` | off | 50 bps |
+| `TAIL1-LOCK-S50` | on | 50 bps |
+The CTRL runs isolate the lock effect: LOCK − CTRL.
+
+**Measured (each run; rank, stop and delisting exits reported separately):**
+1. Per position: entry date, price and value; trigger date and reason; trigger reference (the stop price for
+   stops, the Monday open for rank exits); proxy sessions waited; exit date and price.
+   - **Return from entry:** realised, after costs.
+   - **Loss after trigger:** exit price ÷ trigger reference − 1.
+   - **Portfolio hit:** (actual net exit proceeds − position value at the trigger reference) ÷
+     trigger-day pre-exit portfolio equity (definition in clarification 1).
+2. Largest return-from-entry loss, largest loss after trigger, and largest portfolio hit, each with the stock.
+3. Counts and shares of all exits: stop hit; proxy lock on the trigger day; any proxy session before the exit.
+   Return-from-entry worse than −20%, −50% and −80%; loss after trigger worse than −5%, −20% and −50%.
+4. Lower-lock events per 100 exits (exits with at least one proxy session).
+5. Distribution of portfolio hits from locked exits: each event, the yearly sum, the worst single event, and
+   the worst 52-week sum.
+6. Concentration: the most positions waiting on a proxy at the same time, and the worst combined portfolio hit
+   in a single week.
+7. Portfolio level: CAGR, worst fall, and the LOCK − CTRL difference in each.
+
+**Clarifications (20 Dec 2026, from the approval review, before any code or run):**
+1. *Portfolio denominator.* Trigger-day pre-exit portfolio equity = cash + every holding valued at the
+   trigger day's open, before any sale that day. The exiting position is valued at its trigger reference.
+   A holding with no bar that day uses its last close.
+   - The numerator is the actual net exit proceeds (every tranche, after slippage and charges) minus the
+     position's value at the trigger reference: quantity × the stop price for stops, or × the Monday open
+     for rank exits.
+   - A stop whose trigger day is unlocked and gaps below the stop has a trigger reference of the stop price,
+     so the gap-through loss is counted in the hit.
+2. *No RED exits.* Under X3 (`red_action = "tighten"`), a RED week tightens stops and blocks buys but creates
+   no exits (checked in `engine.py`). Rank exits still run in RED weeks and are counted as rank exits. A
+   `regime_red` category is kept only as a structural check and must be empty; a non-zero count is a bug.
+
+**Engine work (after approval):** a capacity mode with no buy or sell volume cap but with the CAP2 lock
+proxy, plus a per-exit log. CAP1/CAP2 behaviour stays unchanged, and tests are added before any run.
+
+**TAIL1 results (runs finished 21 Dec 2026 01:24 IST; report `research/tail1_report.py` → `research/tail1_report.out`).
+A diagnostic sensitivity only: no pass/fail, no rule change, not validation.**
+
+**Data artifact found while checking (affects every NSE-price backtest):** AURUM (Majesco) "fell" from 985.65 to
+12.20 on 23 Dec 2020. NSE's corporate-action record shows an **interim dividend of ₹974 per share, ex-date 23 Dec 2020**.
+The price store is adjusted for splits and bonuses only, and the engine never credits cash dividends. So the
+backtest books a −98% stop loss that a shareholder never had: −5.8% of the portfolio in TAIL1, in both CTRL and LOCK.
+- A scan of all 23,253 NSE dividend records finds 38 ex-date gaps of ≥10% explained by a dividend. Only AURUM is
+  above 30%; the next largest is 29.5%.
+- More widely, no dividends are credited at all, which biases every backtest return downward (conservative).
+- Not fixed: correcting it changes all historical results and needs a declared, owner-approved data fix.
+  AURUM is flagged below and excluded from the "real" lock readings.
+
+| Measure (₹10 L, full size) | 25 bps | 50 bps |
+|---|---|---|
+| CAGR, CTRL → LOCK | 20.19 → 18.82 (**−1.37**) | 18.16 → 17.11 (**−1.05**) |
+| Worst fall, CTRL → LOCK | −59.28 → −59.28 (0.00) | −59.03 → −59.03 (0.00) |
+| Exits (rank / stop / delisted / RED) | 386 / 226 / 2 / **0** | 383 / 229 / 2 / **0** |
+| Exits meeting a lower-lock proxy | 12 (1.95 per 100 exits): 10 stops (4.4% of stops), 2 rank exits | same 12 |
+
+Locked exits at 25 bps (portfolio hit = net proceeds − value at the trigger reference, ÷ pre-exit equity):
+
+| Trigger | Stock | Exit | Proxy days | After trigger | Portfolio hit |
+|---|---|---|---|---|---|
+| 2010-11-29 | SHREEASHTA | stop | 33 | −85.2% | **−7.37%** |
+| 2015-07-27 | CASTEXTECH | rank | 50 | −92.1% | **−7.28%** |
+| 2020-12-23 | AURUM | stop | 1 | −98.0% | −5.81% (**artifact**: ₹974 dividend) |
+| 2021-12-22 | TTML | stop | 2 | −14.2% | −3.92% |
+| 2009-04-13 | HUBTOWN | stop | 9 | −38.6% | −3.64% |
+| 2018-09-26 | DHANI | stop | 4 | −22.6% | −2.70% |
+| 2021-06-29 | ATGL | stop | 5 | −23.5% | −1.92% |
+| 2018-09-25 | YAARI | stop | 3 | −15.4% | −1.43% |
+| 5 others | | | 1 each | −5% to −9% | −0.58% to −0.84% |
+
+- **Worst real single-position portfolio hit: −7.37% (SHREEASHTA)**, against roughly −2% implied by a 20% stop on a
+  10% position. Excluding AURUM, 3 real exits lost more than 50% from entry, all from locks.
+- Worst 52-week sum of locked hits: −9.03% as reported, but that includes AURUM. Excluding AURUM it is −7.37%
+  (SHREEASHTA alone; the next worst, 2021, is −7.13% from 4 events).
+- Concentration: at most 2 positions waiting on a proxy at once (YAARI and DHANI, Sep 2018). Worst week −7.37%.
+- CTRL (current model): no exits wait. AURUM aside, the worst post-trigger loss is a gap-through stop of 5–20%
+  (5 stops at 25 bps).
+- The CTRL–LOCK gap in CAGR (−1.05 to −1.37) is the long-run price of lock reality; the worst fall doesn't change
+  because no lock coincided with the portfolio's worst fall.
+- At 50 bps the locked list and hits are essentially identical: SHREEASHTA −7.35%, CASTEXTECH −7.28%.
+
+## DIV1 — Cash-dividend correction (declared 21 Dec 2026; approved 21 Dec 2026 with clarifications 1–2)
+
+**Why:** an accounting error, not a parameter choice. The price store is adjusted for splits and bonuses only,
+and the engine never credits cash dividends. AURUM's ₹974/share interim dividend (ex-date 23 Dec 2020) is booked
+as a −98% stop loss, and every other dividend is missing, which biases returns down.
+
+**Status and limits (binding):**
+- DIV1 can't change any strategy rule. It corrects accounting only.
+- Rankings, filters, vetoes, stops and entries use exactly the same prices as now. Dividends never feed a
+  decision. A stop that triggers on an ex-date gap still triggers, as a live stop would; only the cash is added.
+- No-dividend controls are the logged runs. TAIL1-CTRL already reproduced HON-H2-X3 exactly under current code
+  (20.19 / −59.28), and every DIV1 run is checked the same way with dividends switched off.
+- AURUM alone can't approve the correction; the coverage report below must also be clean.
+- No DIV1 setting may change after its results are seen.
+
+**Source:** NSE corporate actions `nse_history/raw/nse_ca_all.json.gz` (23,253 dividend records, EQ series),
+the file already used for split/bonus adjustment.
+
+**Parsing (applied to every record):**
+- *Cash distributions:* records whose subject contains "Dividend" (interim, final, special) are cash
+  distributions. Others are ignored.
+- *Amount:* the sum of the rupee amounts in the dividend clauses only ("Dividend … Rs X", "Special Dividend
+  … Rs Y"). Amounts attached to Rights, Premium, Buyback, Bonus, Face Value or AGM text are excluded.
+- *Invalid:* no amount can be parsed; the amount is zero; or the amount is ambiguous (several rupee figures
+  that can't be tied to a dividend clause). Invalid records are reported, not credited.
+- *Duplicate:* same symbol, ex-date and amount. Credited once; the extra copies are reported.
+- *Matched:* the symbol has NSE bars within 5 sessions of the ex-date. Others are unmatched and reported.
+- *Exceptional:* amount ≥ 10% and ≥ 30% of the prior raw close are flagged separately.
+  - An event ≥ 30% is credited only if the raw ex-date open gap is at least half the amount (so a parsing
+    error like "Rs.0125" can't create cash). Otherwise it is invalid and reported.
+
+**Quantity and price basis:**
+- The stored prices are back-adjusted for later splits and bonuses, so the engine's quantities are in adjusted
+  shares.
+- Credit per held share = recorded amount × the store's cumulative split/bonus factor at the ex-date (adjusted
+  ÷ raw close on the session before the ex-date).
+- Check: for AURUM and every exceptional event, the credit matches the raw ex-date gap within 10%.
+
+**Entitlement and timing:** a holding held at the close of the session before the ex-date gets the dividend.
+A position sold before then gets nothing; one bought on or after the ex-date gets nothing. The cash is credited
+on the ex-date, goes to cash (earning the parking yield like any cash), and is never used to buy that stock.
+
+**Tax (one model, primary):** dividend income is taxed at the engine's slab rate (30%, the rate already used for
+parked-cash income), in the year received.
+- This differs from capital-gains treatment: no LTCG/STCG and no exemption.
+- It is conservative: before 1 Apr 2020, Indian dividends were tax-free to resident investors (DDT paid by the
+  company). That historical regime is not modelled.
+- Net cash credited = gross × (1 − 30%). Both gross and net are reported.
+
+**Coverage report (before any backtest is interpreted):** records parsed; cash-dividend records; matched;
+unmatched; invalid; duplicated; exceptional ≥ 10% and ≥ 30% (credited and rejected). Audit file (CSV), one row per
+credited event per holding: symbol, record date, ex-date, amount, factor, adjusted quantity, gross credit, tax,
+net credit, run id.
+
+**Re-run set (14 runs with clarification 1; the controls are the logged runs):**
+| DIV1 id | Control | What it is |
+|---|---|---|
+| `DIV1-H2-X3` | HON-H2-X3 | main honest X3 |
+| `DIV1-H2-EX` | HON-H2-EX | exit-all control |
+| `DIV1-CAP1-10L-P1` / `-S50` | CAP1-10L-P1 / -S50 | capacity, 25 / 50 bps |
+| `DIV1-CAP2-10L-P1` / `-S50` | CAP2-10L-P1 / -S50 | lock sensitivity |
+| `DIV1-TAIL1-CTRL` / `-LOCK` | TAIL1-CTRL / -LOCK | 25 bps |
+| `DIV1-TAIL1-CTRL-S50` / `-LOCK-S50` | TAIL1-CTRL-S50 / -LOCK-S50 | 50 bps |
+| `DIV1-SIP-A-S1` | SIP-A-S1 | SIP baseline (XIRR) |
+| `DIV1-H2-X3-AURUM` | HON-H2-X3 | only AURUM's 23 Dec 2020 dividend credited: does AURUM alone explain the change? |
+| `DIV1-H2-X3-OFF` | HON-H2-X3 | DIV1 code with dividends off: must reproduce 20.19 / −59.28 exactly |
+| `DIV1-H2-X3-IMM` | DIV1-H2-X3 | sensitivity: net cash on the ex-date (clarification 1), never the headline |
+
+**AURUM validation (first):** in `DIV1-H2-X3`, the AURUM position's net proceeds plus its dividend credit must
+offset the booked "loss" to within slippage, costs and dividend tax.
+
+**Reported (no pass/fail, no rule change):**
+- for each pair: CAGR change, worst-fall change, and the year-by-year return change;
+- total dividends (gross and net) and their share of final equity;
+- the AURUM-only run against the full run;
+- the effect on each major claim:
+  - X3 vs exit-all;
+  - the CAP1 verdict;
+  - the CAP2 verdict;
+  - TAIL1's lock cost and worst hit;
+  - the SIP XIRR against the index SIP. The index benchmark is a TRI, which already includes dividends, so
+    DIV1 makes the comparison like-for-like.
+    *[Note added 21 Dec 2026, after the results; the declared wording is kept above: dividends are included on
+    both sides, but tax treatment differs. The TRI reinvests them gross, while DIV1 credits them net of 30% tax.
+    See DIV1 results.]*
+
+**Clarifications (21 Dec 2026, from the approval review, before any code or run):**
+1. *Payment timing.* NSE's ex-date gives entitlement, not the payment date. So:
+   - On the ex-date the gross dividend is recognised in portfolio value as a **dividend receivable**, with the
+     30% tax accrued against it at the same time, so equity rises by the net amount.
+   - The net amount becomes deployable cash on the first session on or after **ex-date + 30 calendar days**.
+   - Until then it earns no parking yield and can't fund any order.
+   - A receivable still unpaid at the end of a run is counted in final equity (it is owed).
+   - Sensitivity: `DIV1-H2-X3-IMM` credits the net cash immediately on the ex-date. It is reported separately and
+     is never the headline. That makes **14 runs**.
+2. *Entity matching.* An event is mapped to the price-store entity that was trading under that symbol on the
+   ex-date, using the build script's entity spans (rename chains, and the `_D<yyyymm>` suffix for reused symbols),
+   exactly as `structural_events` maps rights and demergers. The symbol text alone is never enough, so a reused
+   symbol can't receive another company's dividend. An event with no entity trading under its symbol within 5
+   sessions of the ex-date is unmatched and reported.
+   - The dividend table is built once, by the build script, into `nse_history/dividend_events.csv`, with a status
+     per record (credited / invalid / duplicate / unmatched / rejected-exceptional).
+
+**Accounting basis of earlier results:** CAP1, CAP2 and TAIL1 stay valid only on their own (no-dividend)
+accounting basis. Their DIV1 counterparts are reported beside them and don't replace them.
+
+**Kept unchanged:** TAIL1's conclusion. The 20% stop is not a portfolio-loss ceiling: SHREEASHTA (2010) is a real
+locked stop costing about 7.4% of the portfolio.
+
+### DIV1 results (run 21 Dec 2026, 14/14 runs; report `research/div1_report.py` → `div1_report.out`)
+
+**Coverage (`nse_history/dividend_report.json`):**
+- 23,252 dividend records. The 23,253 quoted above included one misspelled "Divividend" record.
+- 18,362 credited.
+- 2,201 invalid: 2,182 have no rupee amount (mostly "%" of face value), 10 have several amounts, 6 share a
+  clause with another action, and 3 are zero.
+- 2,673 unmatched: 2,621 aren't in the store or have no bars, and 52 have no entity.
+- 15 duplicates.
+- 42 events of ≥ 10% and 8 of ≥ 30%. 1 ≥ 30% event was rejected (GENESYS "Rs.0125").
+- The price files are unchanged (md5).
+
+**Exceptional-event check:** 24 of the 41 credited ≥ 10% events match the raw ex-date gap within 10%. 17 don't;
+the gap also contains that day's market move (for example NLCINDIA and BANCOINDIA, March 2020).
+- The 17 are recorded as **unverified (gap mixed with the market move)**, not as passed validations.
+- No held position was affected: none of the 17 is held in any DIV1 run, so no result depends on them. If one is
+  ever held in a future run, it must be checked before that result is cited.
+- The only ≥ 10% event held in any run is AURUM, and it passes (gap ÷ amount 0.9994).
+
+**Reproduction:** `DIV1-H2-X3-OFF` = 20.19 / −59.28, identical to HON-H2-X3. Audit: 1,453 credited rows across
+the runs, in `research/div1_audit.csv`.
+
+**AURUM validation (`DIV1-TAIL1-CTRL`):**
+- 910 shares, worth ₹8,96,942 at the 22 Dec 2020 close.
+- The stop sale brought ₹11,041 and the dividend ₹8,86,340 gross (₹6,20,438 net).
+- Proceeds + gross = +0.05% against the pre-ex value; + net = −29.60% (the dividend tax). It was −98.77%.
+- Passes.
+
+| Pair (control → DIV1) | CAGR | Worst fall | Dividends credited | Net received, % of final equity |
+|---|---|---|---|---|
+| HON-H2-X3 → DIV1-H2-X3 | 20.19 → **20.67** (+0.48) | −59.28 (same) | 123; ₹14.5 L gross, ₹10.1 L net | 2.6% |
+| HON-H2-EX → DIV1-H2-EX | 18.58 → 19.23 (+0.65) | −53.31 (same) | 101; ₹11.8 L / ₹8.3 L | 2.7% |
+| CAP1-10L-P1 | 19.96 → 20.43 (+0.47) | −59.49 (same) | 126 | 2.6% |
+| CAP1-10L-P1-S50 | 17.60 → 18.65 (+1.05) | −60.14 (same) | 126 | 3.0% |
+| CAP2-10L-P1 | 18.89 → 19.58 (+0.69) | −59.49 (same) | 125 | 2.8% |
+| CAP2-10L-P1-S50 | 16.51 → 17.06 (+0.55) | −60.14 (same) | 121 | 3.2% |
+| TAIL1-CTRL | 20.19 → 20.67 (+0.48) | −59.28 (same) | 123 | 2.6% |
+| TAIL1-LOCK | 18.82 → 19.77 (+0.95) | −59.28 (same) | 120 | 2.6% |
+| TAIL1-CTRL-S50 | 18.16 → 19.12 (+0.96) | −59.03 (same) | 123 | 2.8% |
+| TAIL1-LOCK-S50 | 17.11 → 17.98 (+0.87) | −59.03 (same) | 120 | 2.9% |
+| SIP-A-S1 | 19.57 → 20.18 (+0.61); **XIRR after exit tax 23.13 → 23.87** (index SIP 15.80) | −56.78 (same) | 121 | 2.5% |
+| HON-H2-X3 → DIV1-H2-X3-AURUM (only AURUM) | 20.19 → 20.19 (+0.00) | −59.28 (same) | 1; ₹8.8 L / ₹6.2 L | 1.7% at the time |
+| DIV1-H2-X3 → DIV1-H2-X3-IMM (sensitivity) | 20.67 → 20.76 (+0.09) | −59.28 (same) | 123 | 2.6% |
+
+**Year-by-year change, DIV1-H2-X3 vs HON-H2-X3 (points):**
+- Most years: +0.0 to +0.5.
+- 2020: **+14.2**. AURUM is about 6.5 of these points (the AURUM-only run's 2020 year-end equity is 6.5% above the
+  control).
+- 2014: −3.7 and 2021: −0.3. Probably path effects of the kind traced below; **not traced trade by trade, so
+  unverified**.
+
+**Why AURUM alone ends at +0.00 CAGR (traced trade by trade; evidence `research/aurum_diff.out`, regenerated by `research/aurum_diff.py`):**
+- To 12 Jan 2024 the AURUM-only run makes the same trades as the control, each about 6% larger.
+- Week of 12 Jan 2024: both sell ASHAPURMIN.
+  - The control buys IRFC.
+  - The AURUM run **defers** IRFC for lack of cash. Its weekly log records `deferred: ['IRFC', 'NEWGEN']`.
+  - The cause is the rule that defers a buy when cash is below 95% of a full position (`MIN_FILL_FRACTION`). Both
+    runs are within about ₹5–6 k of that line.
+- From there the holdings differ. In Feb 2024 the AURUM run takes 4 stops (IRFC, ELECTCAST, ASHAPURMIN, BSOFT; about
+  ₹19 L) against the control's 1 (TARIL, ₹6 L), while the control's IRFC closed at +₹6.4 L. That erases the dividend gain by 2024 (end equity ₹3.621 Cr against
+  ₹3.624 Cr).
+- This is path dependence through an existing sizing rule, not a dividend bug.
+- So the declared measure "AURUM's share of the change" is 0% by end CAGR. By the money it brought in 2020, AURUM
+  is about half of that year's change. Judge AURUM's contribution by the trade-level and year-level evidence, not
+  the end CAGR alone. The +0.00 doesn't invalidate the AURUM correction: the accounting entry is validated above.
+- The same mechanism can flip ordinary outcomes elsewhere: a small cash difference near the 95% line changes which
+  stock fills a slot.
+
+**Effect on the major claims (reported only; nothing re-decided):**
+- *X3 vs exit-all:* 20.67 vs 19.23 (+1.44; it was +1.61). Worst fall −59.28 vs −53.31, unchanged. X3 still leads on
+  CAGR and still has the deeper fall.
+- *CAP1 (₹10 L, 1% participation):* 20.43 and 18.65 at 50 bps, both above TRI + 3 = 17.18. The verdict rested on the
+  sell-session gate, which dividends don't touch: max sell sessions are 24 and 17. The ₹10 L failure stands.
+- *CAP2:* 19.58, and 17.06 at 50 bps, which is still below 17.18. Max unlocked sessions after a lock: 6 (N = 5).
+  **Both verdicts still fail.**
+- *TAIL1:*
+  - The lock cost with dividends is −0.90 (25 bps) and −1.14 (50 bps), against −1.37 and −1.05 without them.
+  - The per-exit hits are unchanged (the hit measure excludes dividends), so the worst real hit is still SHREEASHTA
+    −7.37%.
+- *SIP:* the XIRR after exit tax is 23.87 against the index SIP's 15.80. **Dividend-inclusive on both sides, but not
+  perfectly like-for-like:** the TRI reinvests dividends gross, while DIV1 credits them net of 30% tax. (Review
+  correction, 21 Dec 2026; this replaces the declaration's "like-for-like".)
+- *Payment timing:* crediting the cash at once instead of after 30 days adds only +0.09 CAGR.
+
+**Accounting basis:**
+- The no-dividend results (CAP1, CAP2, TAIL1, N1/N2, SIP1, the honest set) stay in the record on their own basis.
+- **DIV1 is the dividend-inclusive accounting basis from 21 Dec 2026.** The no-dividend runs stay documented as its
+  controls.
+- Dividend-inclusive CAGR is about +0.5 to +1.0 points higher across the set.
+- Worst falls are unchanged in every pair.
+- **The uplift isn't pure accounting.** Once paid, dividend cash funds later positions, so it can change later trades
+  (AURUM/IRFC above). The DIV1 figures are *dividend-inclusive strategy returns with realistic deployable cash*, not
+  the old returns plus the dividends credited. The declaration's "dividends never feed a decision" holds for
+  rankings, filters, stops and entries. Paid cash affects sizing and the 95% fill check, like any cash.
+- Tax is conservative before 1 Apr 2020: 30% is applied across all history, though dividends were then tax-free to
+  residents. That understates the earlier dividend returns.
+
 **Renko trials invalid (found 19 Dec 2026):** the Renko exit in `_apply_stops` replayed a holding's
 earlier closes only inside the zero-brick branch, so a normal brick restarted from the entry price
 every week. T6A-renko-5pct-2rev, T6B-renko-10pct-2rev and T6C-renko-2atr-2rev were run with this bug,

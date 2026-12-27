@@ -1,0 +1,108 @@
+[
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "id": "TAIL1-CTRL",
+  "test": "TAIL1",
+  "starting_capital": 1000000.0,
+  "capacity": {
+   "participation_pct": 100.0,
+   "sells": true,
+   "median_window": 20,
+   "no_volume_cap": true,
+   "exit_log": true,
+   "lock_proxy": false
+  },
+  "note": "TAIL1-CTRL: Rs 10L full-size positions, no volume cap, lower-lock proxy OFF"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "id": "TAIL1-LOCK",
+  "test": "TAIL1",
+  "starting_capital": 1000000.0,
+  "capacity": {
+   "participation_pct": 100.0,
+   "sells": true,
+   "median_window": 20,
+   "no_volume_cap": true,
+   "exit_log": true,
+   "lock_proxy": true
+  },
+  "note": "TAIL1-LOCK: Rs 10L full-size positions, no volume cap, lower-lock proxy ON"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "test": "TAIL1",
+  "id": "TAIL1-CTRL-S50",
+  "starting_capital": 1000000.0,
+  "slippage_bps": 50.0,
+  "capacity": {
+   "participation_pct": 100.0,
+   "sells": true,
+   "median_window": 20,
+   "no_volume_cap": true,
+   "exit_log": true,
+   "lock_proxy": false
+  },
+  "note": "TAIL1-CTRL-S50: Rs 10L full-size positions, no volume cap, lower-lock proxy OFF"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "test": "TAIL1",
+  "id": "TAIL1-LOCK-S50",
+  "starting_capital": 1000000.0,
+  "slippage_bps": 50.0,
+  "capacity": {
+   "participation_pct": 100.0,
+   "sells": true,
+   "median_window": 20,
+   "no_volume_cap": true,
+   "exit_log": true,
+   "lock_proxy": true
+  },
+  "note": "TAIL1-LOCK-S50: Rs 10L full-size positions, no volume cap, lower-lock proxy ON"
+ }
+]

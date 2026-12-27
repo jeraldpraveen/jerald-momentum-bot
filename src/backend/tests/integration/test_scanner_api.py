@@ -66,6 +66,9 @@ def test_running_part_b_with_no_body_scores_the_frozen_formula(at_part_b, monkey
 
 def test_part_b_advances_after_a_run(at_part_b, monkeypatch):  # noqa: F811
     _prices(monkeypatch)
+    # The fake bars end today; before 18:00 IST the Step 2 block would rightly call
+    # them provisional. Switch the final-close mark off so the test passes at any hour.
+    monkeypatch.setattr(scanner_service.stock_prices, "_final_mark", lambda now: None)
     client.post("/api/cycles/current/steps/part-b/run", json={"universe_ids": ["holdings"]})
     r = client.post("/api/cycles/current/steps/part-b/advance")
 

@@ -22,6 +22,9 @@ PRICE_SOURCES = ("yfinance", "nse")
 # Structured NSE corporate actions (schemes, demergers, rights) by entity, for
 # the pending-action research veto. Built by research/build_nse_universe.py.
 STRUCTURAL_EVENTS = BACKTEST_DIR / "nse_history" / "structural_events.csv"
+# DIV1 (21 Dec 2026): cash dividends per price-store entity, built by
+# research/build_nse_universe.py --dividends (status per NSE record).
+DIVIDEND_EVENTS = BACKTEST_DIR / "nse_history" / "dividend_events.csv"
 # Promoter pledging per shareholding filing (symbol, quarter, visible date,
 # pledge % of promoter holding, pledge % of total shares), for the pledge
 # research veto. Built by research/build_pledges.py from NSE XBRL.

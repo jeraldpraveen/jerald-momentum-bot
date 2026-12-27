@@ -368,6 +368,13 @@ def test_a_large_sale_is_spread_over_sessions_when_liquidity_dries_up(market):  
         if t["side"] == "sell" and t["date"] >= "2022-05-02":
             sells.setdefault(t["symbol"], []).append(t["date"])
     assert any(len(set(d)) > 1 for d in sells.values())        # one exit, several days
+    # Slow-sales diagnostic: every finished sale over 5 sessions is listed, plus the
+    # ones still open; each lists its symbol, sessions and how far over capacity it began.
+    slow = c["slow_sells"]
+    assert {x["symbol"] for x in slow if not x["done"]} == set(c["still_selling_at_end"])
+    assert slow and all(x["sessions"] > 5 or not x["done"] for x in slow)
+    assert all(x["value_over_capacity"] is None or x["value_over_capacity"] > 1 for x in slow)
+    assert max(x["sessions"] for x in slow if x["done"]) == c["max_sell_sessions"]
     uncapped_sells = _run(position_weight_pct=30.0, rank_exit_threshold=2,
                           capacity={"participation_pct": 1.0, "sells": False})
     assert uncapped_sells["config"]["capacity"]["capped_sells"] == 0
@@ -547,3 +554,239 @@ def test_sip_topups_skip_a_holding_with_no_bar_on_the_deposit_monday(market):  #
         assert not [t for t in res["trades"]
                     if t["date"] == "2022-02-07" and t["reason"].startswith("sip_")]
         assert res["config"]["contribution"]["deposits"] == 8
+
+
+# --- CAP2: lower-lock proxy and CAP2b slippage step (20 Dec 2026) -------------------
+
+def test_lower_lock_proxy_reads_only_the_day_and_the_previous_close():
+    idx = pd.to_datetime(["2022-06-01", "2022-06-02"])
+    def bars(high, low, close, vol=1000.0):
+        return pd.DataFrame({"open": [100.0, high], "high": [101.0, high], "low": [99.0, low],
+                             "close": [100.0, close], "volume": [1000.0, vol]}, index=idx)
+    day = dt.date(2022, 6, 2)
+    assert engine._lower_lock(bars(95, 95, 95), day)                 # locked below prior close
+    assert not engine._lower_lock(bars(105, 105, 105), day)          # upper lock: sellers fine
+    assert not engine._lower_lock(bars(97, 94, 95), day)             # traded through a range
+    assert engine._lower_lock(bars(97, 94, 95, vol=0.0), day)        # no volume at all
+    assert not engine._lower_lock(bars(95, 95, 95), dt.date(2022, 6, 3))   # no bar that day
+    assert not engine._lower_lock(bars(95, 95, 95).iloc[1:], day)    # no previous close
+    assert not engine._lower_lock(None, day)
+
+
+def _lock_all(after="2022-06-01", days=8):
+    """Every stock falls 5% a day locked (high = low = close) for `days` sessions,
+    then trades normally from the locked level."""
+    locked_dates = []
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        pos = int(np.searchsorted(df.index, pd.Timestamp(after)))
+        if pos + days > len(df):                 # bars already cut short: leave it
+            continue
+        base = float(df["close"].iloc[pos - 1])
+        last_orig = float(df["close"].iloc[pos + days - 1])
+        for k in range(days):
+            p = base * 0.95 ** (k + 1)
+            df.iloc[pos + k, [df.columns.get_loc(c) for c in ("open", "high", "low", "close")]] = p
+        later = df.index[pos + days:]
+        df.loc[later, ["open", "high", "low", "close"]] *= base * 0.95 ** days / last_orig
+        price_store.save(f"S{i}.NS", df)
+        locked_dates = [d.date().isoformat() for d in df.index[pos:pos + days]]
+    return locked_dates
+
+
+def test_cap2_sells_nothing_on_a_locked_session_and_resumes_when_it_opens(market):  # noqa: F811
+    locked = _lock_all()
+    kw = dict(position_weight_pct=30.0)
+    cap1 = _run(**kw, capacity={"participation_pct": 1.0})
+    cap2 = _run(**kw, capacity={"participation_pct": 1.0, "lock_proxy": True})
+    assert any(t["side"] == "sell" and t["date"] in locked for t in cap1["trades"])
+    assert not any(t["side"] == "sell" and t["date"] in locked for t in cap2["trades"])
+    c = cap2["config"]["capacity"]
+    assert c["lock_sales"] > 0 and c["max_unlocked_sessions_lock"] >= 1
+    first_open = (pd.Timestamp(locked[-1]) + pd.offsets.BDay(1)).date().isoformat()
+    sold_after = [t for t in cap2["trades"] if t["side"] == "sell" and t["date"] >= first_open]
+    assert sold_after and min(t["date"] for t in sold_after) == first_open
+    for t in sold_after:                        # filled at the open less slippage, never the stop
+        if t["date"] == first_open:
+            bar = price_store.load(f"{t['symbol']}.NS").loc[first_open]
+            assert t["price"] == pytest.approx(float(bar["open"]) * (1 - 25 / 10_000))
+    locks = [x for x in c["slow_sells"] if x["proxy_sessions"]]
+    assert locks and all(x["unlocked_sessions"] >= 1 for x in locks if x["done"])
+    assert c["thin_sales"] == 0 and c["max_unlocked_sessions_thin"] == 0
+
+
+def test_cap2b_cuts_the_price_of_each_later_selling_session(market):  # noqa: F811
+    _collapse_volumes()
+    kw = dict(position_weight_pct=30.0, rank_exit_threshold=2)
+    flat = _run(**kw, capacity={"participation_pct": 1.0})
+    stepped = _run(**kw, capacity={"participation_pct": 1.0, "slip_step_bps": 50})
+    base = {(t["symbol"], t["date"]): t["price"] for t in flat["trades"] if t["side"] == "sell"}
+    lower = [t for t in stepped["trades"] if t["side"] == "sell"
+             and (t["symbol"], t["date"]) in base and t["price"] < base[(t["symbol"], t["date"])] - 1e-9]
+    assert lower                                       # later sessions fill lower
+    assert stepped["config"]["capacity"]["thin_sales"] > 0
+    with pytest.raises(engine.BacktestError, match="slip_step_bps"):
+        _run(capacity={"participation_pct": 1.0, "slip_step_bps": -1})
+
+
+# --- TAIL1: full-size positions, lock proxy, per-exit log (20 Dec 2026) -------------
+
+_TAIL = {"participation_pct": 100.0, "no_volume_cap": True, "exit_log": True}
+
+
+def test_tail1_control_without_the_lock_matches_the_uncapped_backtest(market):  # noqa: F811
+    """TAIL1-CTRL isolates the lock: with no volume cap and no proxy it must
+    reproduce the ordinary (uncapped) run trade for trade."""
+    plain = _run(position_weight_pct=30.0)
+    ctrl = _run(position_weight_pct=30.0, capacity=dict(_TAIL))
+    key = lambda r: [(t["date"], t["symbol"], t["side"], t["qty"], round(t["price"], 6))
+                     for t in r["trades"]]
+    assert key(ctrl) == key(plain)
+    assert ctrl["metrics"]["end_equity"] == pytest.approx(plain["metrics"]["end_equity"])
+    c = ctrl["config"]["capacity"]
+    assert c["unfilled_buy_pct"] == 0 and c["capped_sells"] == 0
+    sells = [t for t in ctrl["trades"] if t["side"] == "sell"]
+    assert len(c["exit_log"]) == len(sells)                     # one record per exit
+    assert all(e["done"] and e["proxy_sessions"] == 0 for e in c["exit_log"])
+
+
+def test_tail1_logs_a_locked_stop_from_trigger_to_the_first_unlocked_open(market):  # noqa: F811
+    locked = _lock_all()
+    res = _run(position_weight_pct=30.0, capacity={**_TAIL, "lock_proxy": True})
+    log = res["config"]["capacity"]["exit_log"]
+    first_open = (pd.Timestamp(locked[-1]) + pd.offsets.BDay(1)).date().isoformat()
+    stuck = [e for e in log if e["proxy_sessions"]]
+    assert stuck and all(e["reason"] == "stop_hit" and e["proxy_on_trigger"] for e in stuck)
+    for e in stuck:
+        assert e["trigger_date"] in locked and e["exit_date"] == first_open
+        bar = price_store.load(f"{e['symbol']}.NS").loc[first_open]
+        assert e["exit_price"] == pytest.approx(float(bar["open"]) * (1 - 25 / 10_000))
+        # Clarification 1: hit = (net proceeds - qty x trigger reference) / pre-exit equity.
+        assert e["trigger_value"] == pytest.approx(e["qty"] * e["trigger_ref"], rel=1e-6)
+        assert e["portfolio_hit_pct"] == pytest.approx(
+            (e["proceeds"] - e["trigger_value"]) / e["equity_pre"] * 100, abs=1e-3)
+        assert e["loss_after_trigger_pct"] < 0 and e["portfolio_hit_pct"] < 0   # no fill at the stop
+        assert e["return_from_entry_pct"] == pytest.approx(
+            (e["proceeds"] / e["basis"] - 1) * 100, abs=0.01)
+    assert not any(e["reason"] == "regime_red" for e in log)     # X3-style: no RED exits
+
+
+def test_tail1_records_delistings_and_sales_still_open_at_the_end(market):  # noqa: F811
+    """A held name's bars stop mid-lock (delisted while selling); another lock runs
+    past the end of the run (an open record, marked not done)."""
+    kw = dict(position_weight_pct=30.0, delist_after_days=10,
+              capacity={**_TAIL, "lock_proxy": True})
+    locked = _lock_all()
+    first = _run(**kw)
+    e0 = next(e for e in first["config"]["capacity"]["exit_log"]
+              if e["proxy_sessions"] and e["trigger_date"] < locked[-1])
+    sym = e0["symbol"]
+    df = price_store.load(f"{sym}.NS")
+    price_store.save(f"{sym}.NS", df[df.index <= e0["trigger_date"]])   # bars end inside the lock
+    res = _run(**kw)
+    log = res["config"]["capacity"]["exit_log"]
+    gone = [e for e in log if e["symbol"] == sym and e["delisted_while_selling"]]
+    assert gone and gone[0]["reason"] == "stop_hit" and gone[0]["done"]
+    _lock_all(after="2022-09-21", days=12)                     # runs past END (30 Sep)
+    late = _run(**kw)["config"]["capacity"]["exit_log"]
+    open_ = [e for e in late if not e["done"]]
+    assert open_ and all(e["exit_date"] == END.isoformat() and e["proceeds"] == 0 for e in open_)
+
+
+def test_tail1_logs_a_plain_delisting_under_its_own_reason(market):  # noqa: F811
+    """Every name's bars stop on 15 Jun 2022 (no lock): the held ones are closed by
+    the delisting rule and logged as 'delisted'."""
+    for i in range(6):
+        df = price_store.load(f"S{i}.NS")
+        price_store.save(f"S{i}.NS", df[df.index <= "2022-06-15"])
+    log = _run(position_weight_pct=30.0, delist_after_days=10,
+               capacity=dict(_TAIL))["config"]["capacity"]["exit_log"]
+    gone = [e for e in log if e["reason"] == "delisted"]
+    assert gone and all(e["done"] and not e["delisted_while_selling"] for e in gone)
+
+
+# --- DIV1: cash dividends (declared and approved 21 Dec 2026) ------------------------
+
+def _div_file(monkeypatch, tmp_path, rows):
+    p = tmp_path / "dividend_events.csv"
+    pd.DataFrame([{"entity": s, "ex_date": d, "per_adj_share": a, "record_date": "-",
+                   "status": st} for s, d, a, st in rows]).to_csv(p, index=False)
+    monkeypatch.setattr(bt_config, "DIVIDEND_EVENTS", p)
+
+
+def _held_at_close_before(res, sym, exd):
+    return sum(t["qty"] if t["side"] == "buy" else -t["qty"]
+               for t in res["trades"] if t["symbol"] == sym and t["date"] < exd)
+
+
+def test_div1_credits_held_shares_as_a_receivable_paid_30_days_later(market, monkeypatch, tmp_path):  # noqa: F811
+    exd = "2022-03-15"
+    _div_file(monkeypatch, tmp_path, [(f"S{i}", exd, 10.0, "credited") for i in range(6)]
+              + [("S0", "2022-04-12", 99.0, "invalid")])           # only 'credited' rows count
+    base = _run(position_weight_pct=30.0, apply_tax=True)
+    res = _run(position_weight_pct=30.0, apply_tax=True, dividends={"delay_days": 30})
+    d = res["config"]["dividends"]
+    held = {f"S{i}": _held_at_close_before(base, f"S{i}", exd) for i in range(6)}
+    assert {a["symbol"]: a["qty"] for a in d["audit"]} == {s: q for s, q in held.items() if q > 0}
+    for a in d["audit"]:
+        assert a["gross"] == pytest.approx(a["qty"] * 10.0)
+        assert a["tax"] == pytest.approx(0.3 * a["gross"]) and a["net"] == pytest.approx(0.7 * a["gross"])
+        assert a["pay_date"] == "2022-04-14"
+    net = d["net"]
+    rows = {r["date"]: r for r in res["equity_curve"]}
+    brow = {r["date"]: r for r in base["equity_curve"]}
+    # The Friday after the ex-date: equity includes the receivable, cash doesn't.
+    assert rows["2022-03-18"]["equity"] == pytest.approx(brow["2022-03-18"]["equity"] + net, abs=0.02)
+    assert rows["2022-03-18"]["cash"] == pytest.approx(brow["2022-03-18"]["cash"], abs=0.01)
+    # Paid at the first Friday mark on or after ex-date + 30 days, after that week's interest.
+    assert rows["2022-04-08"]["cash"] == pytest.approx(brow["2022-04-08"]["cash"], abs=0.01)  # not yet
+    assert rows["2022-04-15"]["cash"] > brow["2022-04-15"]["cash"] + 0.99 * net
+    assert d["paid"] == pytest.approx(net) and d["receivable_at_end"] == pytest.approx(0.0)
+    # Decisions never see dividends: every trade before the payment is identical.
+    key = lambda r: [(t["date"], t["symbol"], t["side"], t["qty"]) for t in r["trades"]
+                     if t["date"] < "2022-04-18"]
+    assert key(res) == key(base)
+
+
+def test_div1_never_changes_a_decision_when_the_cash_is_never_paid(market, monkeypatch, tmp_path):  # noqa: F811
+    _div_file(monkeypatch, tmp_path, [(f"S{i}", f"2022-0{m}-15", 5.0, "credited")
+                                      for i in range(6) for m in (3, 5, 7)])
+    base = _run(position_weight_pct=30.0)
+    res = _run(position_weight_pct=30.0, dividends={"delay_days": 100_000})
+    key = lambda r: [(t["date"], t["symbol"], t["side"], t["qty"], round(t["price"], 6))
+                     for t in r["trades"]]
+    assert key(res) == key(base)                          # same trades, to the share
+    d = res["config"]["dividends"]
+    assert d["credited"] > 0 and d["paid"] == 0
+    assert d["receivable_at_end"] == pytest.approx(d["net"])  # owed: counted in final equity
+    assert res["metrics"]["end_equity"] == pytest.approx(base["metrics"]["end_equity"] + d["net"], rel=1e-9)
+
+
+def test_div1_entitlement_follows_the_close_before_the_ex_date(market, monkeypatch, tmp_path):  # noqa: F811
+    """A sale ON the ex-date keeps the dividend; a buy ON the ex-date doesn't get it."""
+    base = _run(position_weight_pct=30.0, rank_exit_threshold=2)
+    first_buy = min(t["date"] for t in base["trades"] if t["side"] == "buy")
+    sale = next(t for t in base["trades"] if t["side"] == "sell")
+    _div_file(monkeypatch, tmp_path, [(t["symbol"], first_buy, 1.0, "credited")
+                                      for t in base["trades"] if t["date"] == first_buy]
+              + [(sale["symbol"], sale["date"], 1.0, "credited")])
+    res = _run(position_weight_pct=30.0, rank_exit_threshold=2,
+               dividends={"delay_days": 0}, apply_tax=False)
+    audit = res["config"]["dividends"]["audit"]
+    assert not any(a["ex_date"] == first_buy and a["symbol"] != sale["symbol"] for a in audit) \
+        or first_buy == sale["date"]
+    got = [a for a in audit if a["symbol"] == sale["symbol"] and a["ex_date"] == sale["date"]]
+    assert got and got[0]["qty"] == _held_at_close_before(base, sale["symbol"], sale["date"]) > 0
+    assert got[0]["tax"] == 0                            # pre-tax run: no dividend tax
+    assert got[0]["pay_date"] == sale["date"]            # delay 0: paid at that week's mark
+
+
+def test_div1_only_filter_and_input_checks(market, monkeypatch, tmp_path):  # noqa: F811
+    _div_file(monkeypatch, tmp_path, [(f"S{i}", "2022-03-15", 10.0, "credited") for i in range(6)])
+    res = _run(position_weight_pct=30.0, dividends={"only": [["S0", "2022-03-15"]]})
+    assert {a["symbol"] for a in res["config"]["dividends"]["audit"]} <= {"S0"}
+    with pytest.raises(engine.BacktestError, match="delay_days"):
+        _run(dividends={"delay_days": -1})
+    monkeypatch.setattr(bt_config, "DIVIDEND_EVENTS", tmp_path / "missing.csv")
+    with pytest.raises(engine.BacktestError, match="No dividend events file"):
+        _run(dividends={})

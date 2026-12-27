@@ -274,6 +274,47 @@ def _fib_retracement(df: pd.DataFrame | None, window: int = 126) -> float:
     return float((hi - c[-1]) / (hi - lo))
 
 
+def _slow_sell(sym: str, e: dict, day: dt.date, done: bool) -> dict:
+    """One capacity-limited sale, for the CAP1/CAP2 slow-sales diagnostics.
+    `e` already counts the session on `day`."""
+    return {"symbol": sym, "reason": e["reason"], "started": e["since"].isoformat(),
+            "last_day": day.isoformat(), "sessions": e["sessions"],
+            "unlocked_sessions": e["unlocked"], "proxy_sessions": e["proxy"],
+            "done": done, "zero_capacity_sessions": e["zero_days"],
+            "start_value": round(e["start_value"], 2),
+            "start_capacity": round(e["start_cap"], 2) if math.isfinite(e["start_cap"]) else None,
+            "value_over_capacity": round(e["start_value"] / e["start_cap"], 1)
+            if 0 < e["start_cap"] < math.inf else None}
+
+
+def _exit_record(e: dict, day: dt.date, done: bool, delisted: bool = False) -> dict:
+    """Finish one TAIL1 exit record (TAIL1 clarification 1 for the portfolio hit)."""
+    sold = e.pop("gross")
+    out = {**e, "exit_date": day.isoformat(), "done": done,
+           "delisted_while_selling": delisted and e["reason"] != "delisted",
+           "proceeds": round(e["proceeds"], 2)}
+    out["exit_price"] = round(sold / e["qty"], 4) if e["qty"] else None
+    out["return_from_entry_pct"] = round((e["proceeds"] / e["basis"] - 1) * 100, 2) \
+        if e["basis"] > 0 else None
+    out["loss_after_trigger_pct"] = round((sold / e["qty"] / e["trigger_ref"] - 1) * 100, 2) \
+        if e["qty"] and e["trigger_ref"] > 0 else None
+    out["portfolio_hit_pct"] = round((e["proceeds"] - e["trigger_value"]) / e["equity_pre"] * 100, 3) \
+        if e["equity_pre"] > 0 else None
+    return out
+
+
+def _lower_lock(df: pd.DataFrame | None, day: dt.date) -> bool:
+    """CAP2 lower-lock proxy for `day`, from that day's bar and the previous
+    close only: zero volume, or high = low with a close below the previous close."""
+    if df is None or len(df) < 2 or df.index[-1].date() != day:
+        return False                        # no bar today: capacity is zero anyway
+    bar, prev = df.iloc[-1], df.iloc[-2]
+    if not float(bar["volume"]) > 0:
+        return True
+    return abs(float(bar["high"]) - float(bar["low"])) < 1e-9 \
+        and float(bar["close"]) < float(prev["close"])
+
+
 def run_backtest(*, price_source: str = "yfinance", **kw) -> dict:
     """Simulate the strategy week by week. Returns a result dict (JSON-ready).
 
@@ -339,6 +380,7 @@ def _run_backtest(
     rebound_mode: dict | None = None,
     contribution: dict | None = None,
     capacity: dict | None = None,
+    dividends: dict | None = None,
     progress=None,
 ) -> dict:
     # Research: idle cash earns by tiers instead of one flat yield, e.g. a
@@ -402,8 +444,10 @@ def _run_backtest(
             raise BacktestError("capacity needs participation_pct in (0, 100].")
         if int(capacity.get("median_window", 20)) < 1:
             raise BacktestError("capacity median_window must be >= 1.")
+        if float(capacity.get("slip_step_bps", 0)) < 0:
+            raise BacktestError("capacity slip_step_bps must be >= 0.")
     cap_stats = {"planned_buy_value": 0.0, "lost_buy_value": 0.0, "partial_buys": 0,
-                 "skipped_buys": 0, "capped_sells": 0, "sell_sessions": [],
+                 "skipped_buys": 0, "capped_sells": 0, "sell_sessions": [], "slow_sells": [], "lock_sales": [], "thin_sales": [],
                  "max_order_pct_of_day_value": 0.0, "buys_blocked_by_unfinished_exits": 0,
                  "max_positions_after_buys": 0, "max_sector_count": 0, "max_microcap_count": 0}
     sell_queue: dict[str, dict] = {}       # sym -> {"since", "last", "reason", "friday", "sessions"}
@@ -415,8 +459,50 @@ def _run_backtest(
         day_tv = float((bar["close"] * bar["volume"]).iloc[-1]) if len(bar) else 0.0
         hist = d[d.index.date <= friday].tail(int(capacity.get("median_window", 20)))
         med = float((hist["close"] * hist["volume"]).median()) if len(hist) else 0.0
+        if capacity.get("no_volume_cap"):           # TAIL1: full size, lock proxy only
+            return math.inf, day_tv
         cap = float(capacity["participation_pct"]) / 100 * max(0.0, min(day_tv, med))
         return (cap if math.isfinite(cap) else 0.0), day_tv
+
+    # TAIL1 per-exit log: one record per exit, from trigger to the last tranche.
+    exit_log: list[dict] = []
+    exit_open: dict[str, dict] = {}
+
+    def pre_exit_equity(day: dt.date, sym: str, value_at_ref: float) -> float:
+        """Cash + every holding at `day`'s open (last close if no bar that day),
+        the exiting one at its trigger reference: before any sale that day."""
+        eq = pf.cash + value_at_ref
+        for s2, h2 in pf.holdings.items():
+            if s2 == sym:
+                continue
+            last = price_store.get(f"{s2}.NS", as_of=day).iloc[-1]   # held: always priced
+            px = float(last["open"]) if last.name.date() == day else float(last["close"])
+            eq += h2.qty * px
+        return eq
+
+    def log_trigger(sym: str, ref: float, day: dt.date, reason: str, locked: bool) -> None:
+        if capacity is None or not capacity.get("exit_log") or sym in exit_open:
+            return
+        h = pf.holdings[sym]
+        trig_ref = h.stop_price if reason == "stop_hit" else ref
+        exit_open[sym] = {
+            "symbol": sym, "reason": reason, "entry_date": h.entry_date.isoformat(),
+            "entry_price": round(h.entry_price, 4), "basis": round(h.basis(), 2), "qty": h.qty,
+            "trigger_date": day.isoformat(), "trigger_ref": round(trig_ref, 4),
+            "trigger_value": round(h.qty * trig_ref, 2),
+            "equity_pre": round(pre_exit_equity(day, sym, h.qty * trig_ref), 2),
+            "proxy_on_trigger": locked, "proxy_sessions": 0, "gross": 0.0, "proceeds": 0.0}
+
+    def log_tranche(sym: str, tr, day: dt.date, locked: bool, delisted: bool = False) -> None:
+        e = exit_open.get(sym)
+        if e is None:
+            return
+        e["proxy_sessions"] += 1 if locked else 0
+        if tr:
+            e["gross"] += tr.value
+            e["proceeds"] += tr.value - tr.charges
+        if sym not in pf.holdings:
+            exit_log.append(_exit_record(exit_open.pop(sym), day, done=True, delisted=delisted))
 
     def note_order(value: float, day_tv: float) -> None:
         if day_tv > 0:
@@ -425,19 +511,36 @@ def _run_backtest(
 
     def sell_capped(sym: str, ref: float, day: dt.date, friday: dt.date, reason: str) -> float:
         """Sell what today's capacity allows (all of it when uncapped); queue the
-        rest for the following sessions. Returns the rupee value traded."""
+        rest for the following sessions. Returns the rupee value traded.
+        CAP2 (`lock_proxy`): nothing sells on a lower-lock proxy session; with
+        `slip_step_bps` (CAP2b) the k-th unlocked selling session's reference
+        price is cut by step x (k - 1) bps before the base slippage."""
         h = pf.holdings[sym]                     # callers only pass held symbols
         if capacity is None or not capacity.get("sells", True):
             tr = pf.sell(sym, ref, day, reason=reason, fill_price=pf.costs.fill_price(ref, "sell"))
             return tr.value if tr else 0.0
+        q_entry = sell_queue.get(sym)
+        locked = bool(capacity.get("lock_proxy")) and _lower_lock(
+            price_store.get(f"{sym}.NS", as_of=day), day)
+        k = (q_entry["unlocked"] if q_entry else 0) + 1      # this unlocked session's number
+        step = float(capacity.get("slip_step_bps", 0))
+        if step and not locked:
+            ref = ref * (1 - step * (k - 1) / 10_000)
         fill = pf.costs.fill_price(ref, "sell")
         cap, day_tv = cap_value(sym, day, friday)
-        q = int(cap // fill) if fill > 0 else 0
-        q_entry = sell_queue.get(sym)
+        q = 0 if locked else (h.qty if math.isinf(cap) else (int(cap // fill) if fill > 0 else 0))
+        if q_entry is None:
+            log_trigger(sym, ref, day, reason, locked)
         if q >= h.qty:
             tr = pf.sell(sym, ref, day, reason=reason, fill_price=fill)
             if q_entry is not None:
-                cap_stats["sell_sessions"].append(q_entry["sessions"] + 1)
+                q_entry["sessions"] += 1
+                q_entry["unlocked"] += 1
+                cap_stats["sell_sessions"].append(q_entry["sessions"])
+                cap_stats["lock_sales" if q_entry["proxy"] else "thin_sales"].append(
+                    q_entry["unlocked"])
+                if q_entry["sessions"] > 5 or q_entry["proxy"]:   # diagnostic: slow or locked
+                    cap_stats["slow_sells"].append(_slow_sell(sym, q_entry, day, done=True))
                 sell_queue.pop(sym, None)
             elif tr:
                 cap_stats["sell_sessions"].append(1)
@@ -445,11 +548,15 @@ def _run_backtest(
             tr = pf.trim(sym, (q + 0.5) / h.qty, ref, day, reason=reason) if q >= 1 else None
             if q_entry is None:
                 cap_stats["capped_sells"] += 1
-                sell_queue[sym] = {"since": day, "last": day, "reason": reason,
-                                   "friday": friday, "sessions": 1}
-            else:
-                q_entry["last"] = day
-                q_entry["sessions"] += 1
+                sell_queue[sym] = q_entry = {
+                    "since": day, "last": day, "reason": reason, "friday": friday,
+                    "sessions": 0, "unlocked": 0, "proxy": 0, "zero_days": 0,
+                    "start_value": h.qty * fill, "start_cap": cap}
+            q_entry["last"] = day
+            q_entry["sessions"] += 1
+            q_entry["proxy" if locked else "unlocked"] += 1
+            q_entry["zero_days"] += 0 if q >= 1 else 1
+        log_tranche(sym, tr, day, locked)
         if tr:
             note_order(tr.value, day_tv)
         return tr.value if tr else 0.0
@@ -647,6 +754,29 @@ def _run_backtest(
     cash_tier_free = 0.0
     pf = Portfolio(cash=starting_capital, costs=costs,
                    tax=tax_mod.TaxLedger() if apply_tax else None)
+    # DIV1 (declared 21 Dec 2026): cash dividends. Recognised on the ex-date for
+    # the shares held at the close of the session before it, net of the slab-rate
+    # tax, as a receivable; paid into cash `delay_days` later (at the first Friday
+    # mark on or after it, after that week's interest). Decisions never see them.
+    div_events: list[tuple[dt.date, str, float, str]] = []
+    div_receivables: list[tuple[dt.date, float]] = []
+    div_stats = {"credited": 0, "gross": 0.0, "tax": 0.0, "net": 0.0, "paid": 0.0, "audit": []}
+    if dividends is not None:
+        if int(dividends.get("delay_days", 30)) < 0:
+            raise BacktestError("dividends delay_days must be >= 0.")
+        if not bt_config.DIVIDEND_EVENTS.exists():
+            raise BacktestError(f"No dividend events file at {bt_config.DIVIDEND_EVENTS}; "
+                                "run research/build_nse_universe.py --dividends.")
+        only = {(str(a), str(b)) for a, b in dividends.get("only", [])}
+        dv = pd.read_csv(bt_config.DIVIDEND_EVENTS)
+        dv = dv[dv["status"] == "credited"]
+        for r in dv.itertuples():
+            if only and (r.entity, r.ex_date) not in only:
+                continue
+            div_events.append((dt.date.fromisoformat(r.ex_date), r.entity,
+                               float(r.per_adj_share), str(r.record_date)))
+        div_events.sort()
+    div_next = 0
     mark_prices: dict[str, float] = {}
     mark_date = fridays[-1]
     equity_rows: list[dict] = [{
@@ -661,6 +791,7 @@ def _run_backtest(
     for i, friday in enumerate(fridays[:-1]):
         if progress and i % 10 == 0:
             progress(i, len(fridays), friday)
+        div_trade_mark = len(pf.trades)        # DIV1: this week's trades start here
 
         if contribution is not None and i > 0 and friday.month != fridays[i - 1].month:
             amt = float(contribution["amount"])
@@ -705,7 +836,10 @@ def _run_backtest(
                 if d is None or (friday - d.index[-1].date()).days > delist_after_days:
                     last = float(d["close"].iloc[-1]) if d is not None else 0.0
                     px = max(0.0, last * (1 - delist_loss_pct / 100))
+                    if s in pf.holdings:
+                        log_trigger(s, last, friday, "delisted", False)
                     t = pf.sell(s, px, friday, reason="delisted", fill_price=px)
+                    log_tranche(s, t, friday, False, delisted=True)
                     if t:
                         traded_value += t.value
                         delisted.append(s)
@@ -1151,6 +1285,41 @@ def _run_backtest(
             if pf.tax is not None:
                 pf.cash -= pf.tax.cash_income(mark_date, interest)
 
+        # --- DIV1: dividends with ex-dates in this week, then due payments ---
+        week_syms = set(pf.holdings) | {t.symbol for t in pf.trades[div_trade_mark:]}
+        while div_next < len(div_events) and div_events[div_next][0] <= mark_date:
+            exd, sym, per_share, rec = div_events[div_next]
+            div_next += 1
+            if exd <= friday or sym not in week_syms:
+                continue                        # before the first week, or not held
+            # Shares held at the close of the session before the ex-date: every
+            # trade dated before the ex-date (a sale on the ex-date keeps it).
+            qty = sum((t.qty if t.side == "buy" else -t.qty)
+                      for t in pf.trades if t.symbol == sym and t.date < exd)
+            if qty <= 0:
+                continue
+            gross = qty * per_share
+            tax = pf.tax.cash_income(exd, gross) if pf.tax is not None else 0.0
+            net = gross - tax
+            pay = exd + dt.timedelta(days=int(dividends.get("delay_days", 30)))
+            div_receivables.append((pay, net))
+            pf.receivable += net
+            div_stats["credited"] += 1
+            div_stats["gross"] += gross
+            div_stats["tax"] += tax
+            div_stats["net"] += net
+            div_stats["audit"].append({"symbol": sym, "record_date": rec, "ex_date": exd.isoformat(),
+                                       "per_adj_share": per_share, "qty": qty,
+                                       "gross": round(gross, 2), "tax": round(tax, 2),
+                                       "net": round(net, 2), "pay_date": pay.isoformat()})
+        due = [x for x in div_receivables if x[0] <= mark_date]
+        if due:
+            div_receivables = [x for x in div_receivables if x[0] > mark_date]
+            paid = sum(v for _, v in due)
+            pf.receivable -= paid
+            pf.cash += paid
+            div_stats["paid"] += paid
+
         mark_prices = {
             t[:-3]: float(df["close"].iloc[-1])
             for t, df in price_store.get_many(
@@ -1217,6 +1386,12 @@ def _run_backtest(
     out["config"]["rebound_mode"] = rebound_mode
     out["config"]["rebound_triggers"] = rb_triggers
     out["config"]["rebound_weeks_veto_off"] = rb_weeks_off
+    if dividends is not None:
+        out["config"]["dividends"] = {
+            **dividends, "credited": div_stats["credited"],
+            "gross": round(div_stats["gross"], 2), "tax": round(div_stats["tax"], 2),
+            "net": round(div_stats["net"], 2), "paid": round(div_stats["paid"], 2),
+            "receivable_at_end": round(pf.receivable, 2), "audit": div_stats["audit"]}
     if capacity is not None:
         planned = cap_stats["planned_buy_value"]
         ss = cap_stats["sell_sessions"]
@@ -1232,6 +1407,18 @@ def _run_backtest(
             "avg_sell_sessions": round(sum(ss) / len(ss), 2) if ss else 0.0,
             "max_sell_sessions": max(ss) if ss else 0,
             "still_selling_at_end": sorted(sell_queue),
+            # Diagnostic (CAP1 slow-sales check): every sale that took more than 5
+            # sessions, plus the ones still open at the end.
+            "slow_sells": cap_stats["slow_sells"] + [
+                _slow_sell(s, e, e["last"], done=False) for s, e in sorted(sell_queue.items())],
+            # CAP2: finished queued sales by tag, counted in unlocked selling sessions.
+            "lock_sales": len(cap_stats["lock_sales"]),
+            "thin_sales": len(cap_stats["thin_sales"]),
+            "max_unlocked_sessions_lock": max(cap_stats["lock_sales"], default=0),
+            "max_unlocked_sessions_thin": max(cap_stats["thin_sales"], default=0),
+            **({"exit_log": exit_log + [_exit_record(e, end, done=False)
+                                        for _, e in sorted(exit_open.items())]}
+               if capacity.get("exit_log") else {}),
             "max_order_pct_of_day_value": round(cap_stats["max_order_pct_of_day_value"], 2),
             "buys_blocked_by_unfinished_exits": cap_stats["buys_blocked_by_unfinished_exits"],
             "max_positions": max(r["positions"] for r in equity_rows),          # Friday marks

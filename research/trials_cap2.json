@@ -1,0 +1,102 @@
+[
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "id": "CAP2-10L-P1",
+  "test": "CAP2",
+  "starting_capital": 1000000.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20,
+   "lock_proxy": true
+  },
+  "note": "CAP2-10L-P1: CAP1 10L 1% + lower-lock proxy (zero sales on proxy sessions)"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "test": "CAP2",
+  "id": "CAP2-10L-P1-S50",
+  "starting_capital": 1000000.0,
+  "slippage_bps": 50.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20,
+   "lock_proxy": true
+  },
+  "note": "CAP2-10L-P1-S50: CAP1 10L 1% + lower-lock proxy (zero sales on proxy sessions)"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "id": "CAP2b-10L-P1",
+  "test": "CAP2b",
+  "starting_capital": 1000000.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20,
+   "lock_proxy": true,
+   "slip_step_bps": 10
+  },
+  "note": "CAP2b-10L-P1: CAP1 10L 1% + lower-lock proxy (zero sales on proxy sessions), +10 bps per later unlocked session"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "test": "CAP2b",
+  "id": "CAP2b-10L-P1-S50",
+  "starting_capital": 1000000.0,
+  "slippage_bps": 50.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20,
+   "lock_proxy": true,
+   "slip_step_bps": 10
+  },
+  "note": "CAP2b-10L-P1-S50: CAP1 10L 1% + lower-lock proxy (zero sales on proxy sessions), +10 bps per later unlocked session"
+ }
+]

@@ -1,0 +1,72 @@
+[
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "id": "CAP1D-10L-P1",
+  "test": "CAP1D",
+  "starting_capital": 1000000.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20
+  },
+  "note": "Slow-sales diagnostic re-run of X3, Rs 10L start, capacity 1% of min(day value, 20d median), sells capped"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "id": "CAP1D-50L-P1",
+  "test": "CAP1D",
+  "starting_capital": 5000000.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20
+  },
+  "note": "Slow-sales diagnostic re-run of X3, Rs 50L start, capacity 1% of min(day value, 20d median), sells capped"
+ },
+ {
+  "start": "2007-02-02",
+  "end": "2026-07-17",
+  "universe_id": "nse_dyn",
+  "price_source": "nse",
+  "delist_after_days": 10,
+  "delist_loss_pct": 0.0,
+  "red_action": "tighten",
+  "red_tighten_pct": 10.0,
+  "position_weight_pct": 10.0,
+  "config_overrides": {
+   "TARGET_PORTFOLIO_MAX": 10
+  },
+  "test": "CAP1D",
+  "id": "CAP1D-10L-P1-S50",
+  "starting_capital": 1000000.0,
+  "slippage_bps": 50.0,
+  "capacity": {
+   "participation_pct": 1.0,
+   "sells": true,
+   "median_window": 20
+  },
+  "note": "Slow-sales diagnostic re-run of X3, Rs 10L start, capacity 1%, sells capped, slippage 50 bps (impact sensitivity)"
+ }
+]

@@ -61,6 +61,9 @@ class Portfolio:
     # `holdings`: it must never reach the strategy core, or it would be ranked,
     # rank-exited and stopped out like an equity position.
     alt: Holding | None = None
+    # DIV1: dividends recognised on the ex-date but not yet paid (net of the
+    # dividend tax). Part of equity, never cash: it can't fund an order.
+    receivable: float = 0.0
 
     # --- reads --------------------------------------------------------------
     def symbols(self) -> list[str]:
@@ -82,7 +85,7 @@ class Portfolio:
         return total
 
     def equity(self, prices: dict[str, float]) -> float:
-        return self.cash + self.market_value(prices)
+        return self.cash + self.receivable + self.market_value(prices)
 
     def liquidation_tax(self, prices: dict[str, float], on: dt.date) -> float:
         """Tax that selling everything on `on` would trigger. Books untouched.

@@ -135,7 +135,18 @@ performance at that size (see Phase 5).
       explicit accept box; the proceed button stays disabled until they are accepted.
 - [x] Tests: backend 990 passed, frontend 60 passed, frontend build OK. The three pinned
       "known weakness" tests now assert the fixes.
-- [ ] First live use: the Friday 26 Dec 2026 ritual, started after 18:00 IST (Strategy.md Phase 2).
+- [x] First live use: the Friday 25 Dec 2026 ritual (the date was given as 26 Dec by mistake;
+      25 Dec was the Friday). It completed on 27 Dec with the journal written.
+      - Market holiday: the latest prices were one session behind ("session_behind"), and this was
+        accepted explicitly.
+      - Pending-action strikes for SHREEJISPG and NAVINFLUOR were made by owner decision: their
+        stock splits are pending, which isn't one of the 2.9.6 rules.
+- **Shadow record, 27 Dec 2026:**
+  - 5 consecutive journaled Fridays (27 Nov – 25 Dec), all GREEN.
+  - The 13 Nov and 20 Nov cycles weren't recorded, so the 12-week count runs from 27 Nov. The
+    earliest promotion is now **12 Feb 2027**, later for each missed Friday (Strategy.md says
+    29 Jan 2027).
+  - No RED spell yet.
 
 ## Phase 3: Lock the live configuration (done 19 Dec 2026)
 
@@ -168,9 +179,42 @@ performance at that size (see Phase 5).
 
 ## Phase 5: Capacity
 
-- [ ] Volume-capped fills (1–5% of daily traded value) from the NSE bhavcopies.
-- [ ] Re-run at Rs 10 L, 50 L, 1 Cr, 5 Cr and along the SIP path.
-- [ ] Set a maximum deployable capital; above it, stop adding or move to a larger-cap version.
+- [x] Volume-capped fills (1–5% of daily traded value) from the NSE bhavcopies (CAP1 declared
+      and reviewed 3 times before running).
+- [x] Re-run at Rs 10 L, 50 L, 1 Cr, 5 Cr and along the SIP path (19 Dec 2026, 20 runs; results in
+      research/honest_backtest_plan.md, "CAP1 results").
+- [ ] Set a maximum deployable capital. CAP1 result: **no capital passes the declared rule, not even
+      ₹10 L.** ₹10 L failed only the 5-session sell gate (worst sale 22 sessions). ₹50 L and above
+      fail clearly: at 1% participation, CAGR is 15.6 / 12.5 / 7.7 vs 19.96 at ₹10 L, unfilled buys
+      29–65%, and a sale is still open at the end. The SIP path at 1% gives XIRR 14.6% vs 23.1% uncapped
+      (index SIP 15.8%).
+- [x] Find which sales took more than 5 sessions, and why (19 Dec 2026). ₹10 L: 3 in 19.5 years. Two are
+      lower-circuit locks (HUBTOWN 2009, YAARI 2018, 6–7 sessions), and one is ordinary thin trading
+      (INDOSTAR 2020, 22 sessions). None were suspensions or delistings. Modelled cost about ₹76k in total (directional: quantities estimated, lock fills optimistic).
+      The BBOX "open at end" in larger runs is an end-of-data artifact.
+- [x] CAP2 lower-circuit lock sensitivity (run 20 Dec 2026, 4 runs): **fails both verdicts in all runs**.
+      HUBTOWN needed 6 unlocked sessions after its lock (N = 5); at 50 bps CAGR 16.51 < TRI + 3. Lower-lock
+      cost about −1.1 CAGR points. Real tail cases: CASTEXTECH 2015 (50 locked days, −94%) and SHREEASHTA
+      2010 (33 days, −83%). CAP1 still governs.
+- [x] TAIL1 lower-lock tail risk of full-sized positions (run 21 Dec 2026). Locks cost 1.05–1.37 CAGR points.
+      12 of 614 exits met a lock (4.4% of stops). Worst real single-position hit −7.37% of the portfolio
+      (SHREEASHTA 2010), then −7.28% (CASTEXTECH 2015). The 20% stop is not a loss ceiling.
+- [x] **Data artifact (found 21 Dec 2026):** cash dividends weren't credited, and the prices aren't dividend-adjusted.
+      AURUM's ₹974 dividend (23 Dec 2020) showed as a −98% stop loss. DIV1 correction run 21 Dec 2026 (14 runs):
+      - CAGR rises +0.5 to +1.0 points in every pair, and worst falls are unchanged.
+      - The main X3 run goes 20.19 → 20.67. X3 still beats exit-all: 20.67 vs 19.23.
+      - **CAP1 and CAP2 still fail** (CAP2 at 50 bps: 17.06 < 17.18).
+      - The TAIL1 worst hit is unchanged (−7.37%).
+      - SIP XIRR 23.87 vs index SIP 15.80. Both are dividend-inclusive, but the TRI's are gross and DIV1's net of
+        30% tax.
+      - DIV1 is the accounting basis from now on; the no-dividend runs stay as controls.
+      - The uplift includes path effects: paid dividends fund later buys.
+      - 17 large-dividend events are unverified (their ex-date gap is mixed with the market move). None is held in
+        any run.
+      - AURUM validated: the dividend offsets the booked "loss".
+      - The AURUM-only run ends at +0.00 CAGR because a cash-deferral at the 95% fill line changed the path in Jan 2024.
+      Details: `research/honest_backtest_plan.md`, DIV1 results.
+- [ ] Owner decision: what to do about capital above ₹10 L (stop adding money, or a larger-cap version).
 
 ## Phase 6: Forward record
 

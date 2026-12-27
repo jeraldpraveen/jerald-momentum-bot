@@ -62,6 +62,8 @@ RAW = os.path.join(BT, "nse_history", "raw")
 DAILY = os.path.join(BT, "nse_history", "daily.parquet")
 REPORT = os.path.join(BT, "nse_history", "build_report.json")
 PRICES = os.path.join(BT, "prices_nse")
+DIVIDENDS = os.path.join(BT, "nse_history", "dividend_events.csv")
+DIV_REPORT = os.path.join(BT, "nse_history", "dividend_report.json")
 UNIV = os.path.join(BT, "universes")
 UID = "nse_dyn"
 
@@ -380,6 +382,119 @@ def structural_events(entities: dict) -> pd.DataFrame:
     return pd.DataFrame(rows).drop_duplicates(["symbol", "ex_date", "kind"])
 
 
+# ---------------------------------------------------------------- dividends (DIV1)
+# DIV1 (declared and approved 21 Dec 2026, honest_backtest_plan.md): cash
+# dividends from NSE's corporate actions, mapped to price-store entities exactly
+# as structural_events maps rights/demergers, with a status per record.
+DIV_EXCLUDE = re.compile(r"right|premium|buy ?back|bonus|face value|split|debenture", re.I)
+DIV_AMT = re.compile(r"(?:\brs|\bre|\binr)\s*\.?\s*[-:]?\s*(\d+(?:\.\d+)?)", re.I)
+
+
+def dividend_amount(subject: str) -> tuple[float | None, str]:
+    """Rupees per share from the dividend clauses of one NSE record subject.
+    Returns (amount, "") or (None, reason)."""
+    total, found = 0.0, False
+    for seg in re.split(r"[/;]", subject):
+        if "dividend" not in seg.lower():
+            continue
+        if DIV_EXCLUDE.search(seg):
+            return None, "ambiguous: dividend text shares a clause with another action"
+        parts = re.split(r"dividend", seg, flags=re.I)[1:]   # text after each "dividend"
+        for part in parts:
+            amts = DIV_AMT.findall(part)
+            if len(amts) > 1:
+                return None, "ambiguous: several amounts after one dividend word"
+            if amts:
+                total += float(amts[0])
+                found = True
+    if not found:
+        return None, "no rupee amount"
+    if total <= 0:
+        return None, "zero amount"
+    return total, ""
+
+
+def dividend_events(entities: dict, sessions: np.ndarray) -> tuple[pd.DataFrame, dict]:
+    p = os.path.join(RAW, "nse_ca_all.json.gz")
+    spans = defaultdict(list)            # traded symbol -> [(entity, its dates under it)]
+    for n, g in entities.items():
+        for sym, h in g.groupby("symbol"):
+            spans[sym].append((n, h["date"].to_numpy()))
+        spans[n.split("_D")[0]].append((n, g["date"].to_numpy()))
+    sess = np.asarray(sessions, dtype="datetime64[ns]")
+    rows, counts = [], defaultdict(int)
+    seen = set()
+    for r in json.load(gzip.open(p))["rows"]:
+        if r.get("series") not in (None, "", "EQ", "BE", "BZ"):
+            continue
+        subj = str(r.get("subject", ""))
+        if "dividend" not in subj.lower():
+            continue
+        counts["dividend_records"] += 1
+        base = {"nse_symbol": str(r.get("symbol", "")).upper(), "ex_date": r.get("exDate", ""),
+                "record_date": r.get("recDate", ""), "subject": subj.strip()[:90]}
+        amt, why = dividend_amount(subj)
+        try:
+            exd = pd.Timestamp(dt.datetime.strptime(r.get("exDate", ""), "%d-%b-%Y"))
+        except ValueError:
+            amt, why = None, "bad ex-date"
+        if amt is None:
+            counts["invalid"] += 1
+            rows.append({**base, "status": "invalid", "reason": why})
+            continue
+        # the entity trading under that symbol within 5 sessions of the ex-date
+        k = int(np.searchsorted(sess, np.datetime64(exd)))
+        lo, hi = sess[max(0, k - 5)], sess[min(len(sess) - 1, k + 5)]
+        cands = [n for n, d in spans.get(base["nse_symbol"], []) if ((d >= lo) & (d <= hi)).any()]
+        cands = list(dict.fromkeys(cands))
+        if len(cands) != 1:
+            counts["unmatched"] += 1
+            rows.append({**base, "amount": amt, "status": "unmatched",
+                         "reason": "no entity trading under the symbol" if not cands
+                         else f"several entities: {cands[:3]}"})
+            continue
+        ent = cands[0]
+        key = (ent, exd, round(amt, 4))
+        if key in seen:
+            counts["duplicate"] += 1
+            rows.append({**base, "entity": ent, "amount": amt, "status": "duplicate", "reason": ""})
+            continue
+        seen.add(key)
+        g = entities[ent]
+        before, on = g[g["date"] < exd], g[g["date"] >= exd]
+        price_path = os.path.join(PRICES, f"{ent}.NS.parquet")
+        if before.empty or on.empty or not os.path.exists(price_path):
+            counts["unmatched"] += 1
+            rows.append({**base, "entity": ent, "amount": amt, "status": "unmatched",
+                         "reason": "no bar before/after the ex-date, or not in the price store"})
+            continue
+        raw_pc = float(before["close"].iloc[-1])
+        raw_op = float(on["open"].iloc[0])
+        adj = pd.read_parquet(price_path)
+        d0 = before["date"].iloc[-1]
+        factor = float(adj.loc[d0, "close"]) / raw_pc if d0 in adj.index and raw_pc > 0 else None
+        pct = amt / raw_pc * 100 if raw_pc > 0 else None
+        gap = raw_pc - raw_op
+        row = {**base, "entity": ent, "ex_date": exd.date().isoformat(), "amount": amt,
+               "factor": factor, "per_adj_share": amt * factor if factor else None,
+               "raw_prev_close": raw_pc, "raw_ex_open": raw_op, "pct_of_close": pct,
+               "gap_vs_amount": gap / amt if amt else None, "status": "credited", "reason": ""}
+        if factor is None:
+            row.update(status="unmatched", reason="no adjusted bar on the session before")
+            counts["unmatched"] += 1
+        elif pct is not None and pct >= 30 and gap < 0.5 * amt:
+            row.update(status="rejected_exceptional", reason="≥30% of close but the ex-date gap is under half the amount")
+            counts["rejected_exceptional"] += 1
+        else:
+            counts["credited"] += 1
+        if pct is not None and pct >= 10:
+            counts["exceptional_10"] += 1
+        if pct is not None and pct >= 30:
+            counts["exceptional_30"] += 1
+        rows.append(row)
+    return pd.DataFrame(rows), dict(counts)
+
+
 # ---------------------------------------------------------------- universe
 def membership(entities: dict, sessions: np.ndarray, funds: set) -> pd.DataFrame:
     names = sorted(n for n in entities if n not in funds)
@@ -475,6 +590,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--parse-only", action="store_true")
     ap.add_argument("--reuse-daily", action="store_true")
+    ap.add_argument("--dividends", action="store_true",
+                    help="DIV1: write nse_history/dividend_events.csv only (needs the built price store)")
     # Extra universes (e.g. a large-cap one) from the same data. They never
     # delete or rewrite existing price files, so nse_dyn stays byte-identical.
     ap.add_argument("--uid", default=UID)
@@ -498,6 +615,12 @@ def main() -> None:
 
     entities, ent = build_entities(df)
     sessions = ent.pop("sessions")
+    if a.dividends:                       # DIV1: dividend table only; prices untouched
+        dv, counts = dividend_events(entities, sessions)
+        dv.to_csv(DIVIDENDS, index=False)
+        json.dump(counts, open(DIV_REPORT, "w"), indent=1)
+        print("dividends", counts)
+        return
     funds = {n for n, g in entities.items() if is_fund(n, g)}
     print("entities", ent["entities"], "renames", ent["renames_linked"],
           "reused", ent["reused_symbol_splits"], "funds", len(funds), flush=True)
