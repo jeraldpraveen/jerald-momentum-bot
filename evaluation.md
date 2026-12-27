@@ -183,7 +183,8 @@ performance at that size (see Phase 5).
       and reviewed 3 times before running).
 - [x] Re-run at Rs 10 L, 50 L, 1 Cr, 5 Cr and along the SIP path (19 Dec 2026, 20 runs; results in
       research/honest_backtest_plan.md, "CAP1 results").
-- [ ] Set a maximum deployable capital. CAP1 result: **no capital passes the declared rule, not even
+- [x] Set a maximum deployable capital. **Owner decision 27 Dec 2026: strategy capital stays at ₹10 L, and the
+      monthly ₹1 L contribution is paused.** CAP1 result: **no capital passes the declared rule, not even
       ₹10 L.** ₹10 L failed only the 5-session sell gate (worst sale 22 sessions). ₹50 L and above
       fail clearly: at 1% participation, CAGR is 15.6 / 12.5 / 7.7 vs 19.96 at ₹10 L, unfilled buys
       29–65%, and a sale is still open at the end. The SIP path at 1% gives XIRR 14.6% vs 23.1% uncapped
@@ -214,7 +215,12 @@ performance at that size (see Phase 5).
       - AURUM validated: the dividend offsets the booked "loss".
       - The AURUM-only run ends at +0.00 CAGR because a cash-deferral at the 95% fill line changed the path in Jan 2024.
       Details: `research/honest_backtest_plan.md`, DIV1 results.
-- [ ] Owner decision: what to do about capital above ₹10 L (stop adding money, or a larger-cap version).
+- [x] Owner decision (27 Dec 2026): **keep strategy capital at ₹10 L and pause the monthly ₹1 L contribution.**
+      No larger-cap version: the L1 test (14 Dec) found little edge on large caps (top-100 7.37% CAGR,
+      top-200 13.72% with a 0.93 yearly correlation to the current system).
+      - Basis: ₹10 L at 1% participation gives 20.43% CAGR (DIV1). The capped SIP path gave a 14.6% XIRR
+        against the index SIP's 15.8%.
+      - Still open: what to do when gains take the account above ₹10 L (withdraw the excess or let it grow).
 
 ## Phase 6: Forward record
 
