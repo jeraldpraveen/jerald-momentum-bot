@@ -7,6 +7,52 @@ the drawdown than on further parameter optimisation.
 **Freeze start: 19 December 2026.** From this date no rule is changed on the strength of another
 2006–2026 backtest.
 
+## Operating policy (adopted 27 December 2026)
+
+Retrospective research has stopped. The strategy now runs forward, unchanged.
+
+1. **Capital.**
+   - The strategy's capital ceiling is **₹10 L** (provisional).
+   - The monthly ₹1 L contribution to this strategy is **paused**.
+   - Money above the ceiling, including gains that take the account past ₹10 L, is invested
+     separately, not in this strategy.
+   - Why: once volume limits apply, the capped SIP path returned 14.6% XIRR against the index SIP's
+     15.8%.
+2. **Shadow trading.**
+   - Record every Friday exactly as it was carried out.
+   - Promotion needs **12 valid consecutive weeks and at least one RED spell**. The earliest date is
+     **12 Feb 2027** (counted from 27 Nov 2026), one week later for each missed Friday.
+3. **Data.**
+   - Run each ritual on final current prices.
+   - Accept non-final data only as a documented exception.
+   - *25 Dec 2026, a documented exception:* a market holiday. All prices were the final close of
+     24 Dec, the last session; the "session_behind" flag on MARKET came only from the holiday. No
+     re-run is needed.
+4. **No rule changes.**
+   - X3, 10 positions, the rank-50 exit, the 20% stop and all vetoes stay frozen (table below).
+   - CAP1/CAP2 (capacity, lock), TAIL1, DIV1 (dividends), the CPR project and any large-cap work are
+     never used to tune live rules.
+   - For now: no code, no rule enhancement, no additional capital, no buy orders beyond what the
+     rules produce. Only forward execution and journaling.
+   - *Holdings above 10 (confirmed by the owner, 27 Dec 2026):* 11 names are held, bought before the
+     10-name limit (Spec v2.8, 19 Dec). This is intended.
+     - No forced sale.
+     - No new buys until rank exits or stops bring the count below 10.
+5. **On the first RED week:**
+   - verify that the X3 stop raises (10% below Friday close, never lowered) are placed at the broker;
+   - record the exit-all counterfactual (Forward review);
+   - capture the actual broker fills, how the stops behaved, and the cash movements.
+6. **Go/no-go review**, after 12 valid weeks plus one RED spell. Three questions only:
+   - Did live execution match the planned decisions?
+   - Were liquidity and stop behaviour manageable?
+   - Can the owner tolerate a 7–9% single-position tail loss (TAIL1 worst real case −7.37%) and a
+     drawdown of about 60% (X3 backtest −59.3%)?
+7. **Enhancements.**
+   - None to this strategy.
+   - A larger-cap system, if pursued, would be a **separate declared project**.
+   - Note: L1 (14 Dec 2026) found little edge for these rules on large caps: top-100 7.37% CAGR,
+     top-200 13.72%. A new project would need a different method, declared in advance.
+
 ---
 
 ## Phase 1: Freeze and document
